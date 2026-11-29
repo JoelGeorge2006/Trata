@@ -58,7 +58,7 @@ Choose free GPIOs for the button, RGB LED, BMP390 (I2C) and INMP441 (I2S). Write
 
 - ACK success over 100 sends
 - the time from case TX done to ACK received
-- current in each beacon tier (for the battery claim in §3.3)
+- current in each beacon tier, including deep-sleep current, to turn into days on the **500 mAh** demo LiPo (spec §3.3 target: at least 5 days in the Slow tier)
 - barometer drift over 30 min
 - knock detector true and false positives, with hall noise playing
 

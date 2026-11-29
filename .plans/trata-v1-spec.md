@@ -256,7 +256,7 @@ Tier changes on ACK:
 - RESCUE_ACK moves the case straight to Slow.
 - A new SOS from the phone, or the forced-dead long-press, resets the case to Fast.
 
-Battery estimate (to be confirmed on the bench). Per beacon: TX 165 ms at ~120 mA + RX 600 ms at ~15 mA + knock listen 3 s at ~40 mA ≈ 0.15 As. In the Slow tier that is ≈ 30 mAh/day, plus deep-sleep current (to be measured on the Heltec V3). Target: more than 7 days on a 1000 mAh LiPo. The pitch claim is "days", **not** a number we haven't measured.
+Battery estimate (to be confirmed on the bench). Per beacon: TX 165 ms at ~120 mA + RX 600 ms at ~15 mA + knock listen 3 s at ~40 mA ≈ 0.15 As. In the Slow tier that is ≈ 30 mAh/day, plus deep-sleep current (to be measured on the Heltec V3). The demo case uses a **500 mAh** LiPo. At ≈30 mAh/day plus the measured deep-sleep current (the Heltec V3's is not known to be low), that is roughly 9–16 days in theory. **Target: at least 5 days in the Slow tier.** The pitch claim is "days", **not** a number we haven't measured.
 
 ### 3.4 Beacon body content (case)
 
@@ -613,6 +613,7 @@ The seq counter, cached last SOS body, cached PROFILE, last fix and baro referen
 
 Pre-demo checklist:
 - Airplane mode is ON on the phone and the laptop.
+- Battery optimisation is OFF for Trata on the phone (Settings → Apps → Trata → Battery → Unrestricted). Nothing OS can otherwise kill the armed foreground service.
 - The case LiPo is charged and the spare board is flashed.
 - The base `HELLO` line shows sf=9.
 - `demo30` sim run once.
@@ -719,9 +720,9 @@ Merge after CP3.
 
 ## 12. Open items (need an owner before T+3)
 
-1. ~~Demo phone~~ **Resolved: a flagship (8 GB+ RAM).** IndicConformer int8 is expected to pass the T+7 gate. The exact model is still to be named for the pre-demo checklist.
-2. LiPo capacity in mAh, for the battery claim.
+1. ~~Demo phone~~ **Resolved: CMF Phone 2 Pro** (MediaTek Dimensity 7300 Pro, 8 GB RAM; the "+2 GB" is virtual RAM on storage and is not counted). Upper-mid-range, so the T+7 ASR gate is a real check, not a formality. Keep Whisper via sherpa-onnx ready as fallback A.
+2. ~~LiPo capacity~~ **Resolved: 500 mAh** (see §3.3 for the battery target).
 3. ~~Demo city~~ **Resolved: Bengaluru.** §2.8 vectors use 12.9716 N, 77.5946 E. Swap in the exact venue coordinate if needed and regenerate the vectors before CP0.
-4. A native Tamil speaker to record clips and check the Tamil vocabulary in §5.5. The Hindi vocabulary also needs a native check.
+4. ~~Tamil speaker~~ **Resolved: a native Tamil speaker is available** to record the Tamil clips (§5.4) and check the Tamil vocabulary (§5.5) and the T-sentences. Still open: a native Hindi check of the Hindi vocabulary.
 5. Whether to implement CANCEL (type 6) or leave it reserved. Default: reserved.
 6. Who presents and who operates the base during the demo (the operator clicks the rescue ACK).
