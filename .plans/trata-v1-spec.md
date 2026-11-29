@@ -723,6 +723,6 @@ Merge after CP3.
 1. ~~Demo phone~~ **Resolved: CMF Phone 2 Pro** (MediaTek Dimensity 7300 Pro, 8 GB RAM; the "+2 GB" is virtual RAM on storage and is not counted). Upper-mid-range, so the T+7 ASR gate is a real check, not a formality. Keep Whisper via sherpa-onnx ready as fallback A.
 2. ~~LiPo capacity~~ **Resolved: 500 mAh** (see §3.3 for the battery target).
 3. ~~Demo city~~ **Resolved: Bengaluru.** §2.8 vectors use 12.9716 N, 77.5946 E. Swap in the exact venue coordinate if needed and regenerate the vectors before CP0.
-4. ~~Tamil speaker~~ **Resolved: a native Tamil speaker is available** to record the Tamil clips (§5.4) and check the Tamil vocabulary (§5.5) and the T-sentences. Still open: a native Hindi check of the Hindi vocabulary.
+4. ~~Tamil speaker~~ **Resolved: a native Tamil speaker is available** to record the Tamil clips (§5.4) and check the Tamil vocabulary (§5.5) and the T-sentences. **A native Hindi speaker is also available** for the Hindi clips and the Hindi vocabulary and H-sentence check.
 5. Whether to implement CANCEL (type 6) or leave it reserved. Default: reserved.
 6. Who presents and who operates the base during the demo (the operator clicks the rescue ACK).
