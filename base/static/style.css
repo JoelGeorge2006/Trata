@@ -72,3 +72,26 @@ aside { flex: 0 0 42%; max-width: 640px; min-width: 380px; height: 100%; overflo
 #log { max-height: 220px; overflow: auto; background: #101318; color: #c8d0da; padding: 8px; border-radius: 6px; font-size: 11px; }
 .pin-label { font-weight: 700; font-size: 11px; background: #fff; border: 1px solid #999; border-radius: 3px; padding: 0 3px; }
 .base-pin { width: 16px; height: 16px; background: #101318; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 0 1px #101318; }
+
+/* SMS path */
+.src { font-size: 11px; font-weight: 700; border-radius: 10px; padding: 2px 8px; }
+.src.sms { background: #efe3ff; color: #4b1d8f; }
+.src.radio { background: #e2ecfb; color: #173f7a; }
+.smsline { font-size: 13px; margin: 2px 0 4px; }
+.smsline .tel { font-weight: 700; color: var(--info); text-decoration: none; font-size: 15px; }
+.smsline .raw { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--muted); word-break: break-all; }
+.st.sms { background: #efe3ff; color: #4b1d8f; font-weight: 700; }
+.st.closed { background: #e5e7eb; color: #444; }
+.manual { flex-basis: 100%; font-size: 12px; background: #fff7e0; border: 1px solid #f0d58a; border-radius: 6px; padding: 6px; }
+.manual code { word-break: break-all; }
+.smsbox { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.smsbox summary { font-weight: 700; cursor: pointer; }
+.smsform { display: grid; gap: 6px; margin: 8px 0; }
+.smsform input, .smsform textarea { font-size: 13px; padding: 6px; font-family: ui-monospace, Menlo, monospace; }
+.smsform button { justify-self: start; padding: 6px 12px; font-weight: 700; border: 0; border-radius: 6px; background: #4b1d8f; color: #fff; cursor: pointer; }
+#smslog { max-height: 260px; overflow: auto; font-size: 12px; }
+.sl { border-top: 1px dashed var(--line); padding: 4px 0; }
+.sl .ts { color: var(--muted); }
+.sl.in.other { background: #fff1f1; }
+.sl .st2 { font-size: 10px; text-transform: uppercase; color: var(--muted); }
+.sl div { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }

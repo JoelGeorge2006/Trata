@@ -13,6 +13,7 @@
     <div class="brand">Trata <span class="sub" data-i18n="base">Base station</span></div>
     <span id="simtag" class="tag sim" hidden>SIM</span>
     <span id="board" class="tag">board: …</span>
+    <span id="smstag" class="tag" hidden></span>
     <span id="wsstate" class="tag">…</span>
     <div class="spacer"></div>
     <span id="spoken" class="spoken" title="last spoken alert"></span>
@@ -27,6 +28,16 @@
       <div class="queue-head"><span data-i18n="queue">Alert queue</span> <span id="count" class="count">0</span></div>
       <div id="queue"></div>
       <div id="empty" class="empty" data-i18n="empty">No alerts yet. Waiting for packets…</div>
+      <details id="smsbox" class="smsbox" open hidden>
+        <summary data-i18n="smsTitle">SMS (mobile network, no internet)</summary>
+        <div class="smsform">
+          <div class="meta" data-i18n="smsPaste">Add an SMS received on another phone</div>
+          <input id="smsfrom" placeholder="+91…" autocomplete="off">
+          <textarea id="smstext" rows="2" placeholder="TRATA SOS 6f1c2a CRIT collapse P3 I1 F3 …"></textarea>
+          <button id="smsadd" data-i18n="smsAdd">Add SMS</button> <span id="smserr" class="ackstate err"></span>
+        </div>
+        <div id="smslog"></div>
+      </details>
       <details id="logbox"><summary data-i18n="serial">Serial log</summary><pre id="log"></pre></details>
     </aside>
   </main>

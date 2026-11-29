@@ -7,13 +7,27 @@ const UI = {
         heard: "last heard", ago: "ago", eta: "ETA", min: "min", send: "Send rescue ACK", clear: "Stop ACK",
         notSent: "Rescue ACK not sent", sent: "Queued – rides on the next packet…", delivered: "✓ Rescue ACK delivered",
         cleared: "Rescue ACK stopped", received: "Board auto-ACK (received) ✓", board: "board", connected: "connected",
-        disconnected: "disconnected", live: "live", offline: "dashboard offline", basePin: "Base station" },
+        disconnected: "disconnected", live: "live", offline: "dashboard offline", basePin: "Base station",
+        viaSms: "✉ via SMS", viaLora: "📡 via LoRa", copies: "copies received", phoneTime: "sent at",
+        sendSms: "Send rescue ACK by SMS", closeSos: "Close SOS", smsNoReply: "No reply sent yet",
+        smsRcvdSent: "✓ Auto-reply 'received' sent by SMS", smsAckSent: "✓ Rescue ACK sent by SMS",
+        smsFailed: "✗ SMS send failed – send it by hand", smsManual: "No SMS modem – send this reply by hand",
+        closedTxt: "SOS closed (victim told by SMS)", sendTo: "Send to", copy: "Copy", signal: "signal",
+        smsNoModem: "SMS: no modem (webhook / paste)", smsEmpty: "No SMS yet.", confirmClose: "Close this SOS and tell the victim by SMS?",
+        smsTitle: "SMS (mobile network, no internet)", smsPaste: "Add an SMS received on another phone", smsFrom: "From (+91…)", smsAdd: "Add SMS" },
   hi: { base: "बेस स्टेशन", mute: "आवाज़ बंद", unmute: "आवाज़ चालू", queue: "अलर्ट कतार", empty: "अभी कोई अलर्ट नहीं। पैकेट का इंतज़ार…",
         serial: "सीरियल लॉग", confirmed: "✓ पीड़ित ने पुष्टि की", life: "🫀 जीवन के संकेत", nolife: "जीवन के संकेत नहीं",
         heard: "आख़िरी बार सुना", ago: "पहले", eta: "पहुँचने का समय", min: "मिनट", send: "बचाव ACK भेजें", clear: "ACK रोकें",
         notSent: "बचाव ACK नहीं भेजा", sent: "कतार में – अगले पैकेट पर जाएगा…", delivered: "✓ बचाव ACK पहुँचा",
         cleared: "बचाव ACK रोका", received: "बोर्ड ने स्वतः ACK किया ✓", board: "बोर्ड", connected: "जुड़ा",
-        disconnected: "कटा हुआ", live: "लाइव", offline: "डैशबोर्ड ऑफ़लाइन", basePin: "बेस स्टेशन" },
+        disconnected: "कटा हुआ", live: "लाइव", offline: "डैशबोर्ड ऑफ़लाइन", basePin: "बेस स्टेशन",
+        viaSms: "✉ SMS से", viaLora: "📡 LoRa से", copies: "प्रतियाँ मिलीं", phoneTime: "भेजा",
+        sendSms: "SMS से बचाव ACK भेजें", closeSos: "SOS बंद करें", smsNoReply: "अभी कोई जवाब नहीं भेजा",
+        smsRcvdSent: "✓ 'मिल गया' जवाब SMS से भेजा", smsAckSent: "✓ बचाव ACK SMS से भेजा",
+        smsFailed: "✗ SMS नहीं गया – हाथ से भेजें", smsManual: "SMS मॉडेम नहीं – यह जवाब हाथ से भेजें",
+        closedTxt: "SOS बंद (पीड़ित को SMS से बताया)", sendTo: "भेजें", copy: "कॉपी", signal: "सिग्नल",
+        smsNoModem: "SMS: मॉडेम नहीं (वेबहुक / पेस्ट)", smsEmpty: "अभी कोई SMS नहीं।", confirmClose: "यह SOS बंद करें और पीड़ित को SMS से बताएँ?",
+        smsTitle: "SMS (मोबाइल नेटवर्क, इंटरनेट नहीं)", smsPaste: "दूसरे फ़ोन पर आया SMS जोड़ें", smsFrom: "किससे (+91…)", smsAdd: "SMS जोड़ें" },
 };
 const URG_COLOR = { 3: "#c8102e", 2: "#e06c00", 1: "#2f7d32", 0: "#6b7280" };
 
@@ -70,28 +84,28 @@ function renderMap(victims) {
   const keep = new Set();
   let unknownIdx = 0;
   for (const v of victims) {
-    keep.add(v.device_id);
+    keep.add(v.key);
     const pos = pinFor(v, v.location.known ? 0 : unknownIdx++);
     const color = URG_COLOR[v.urgency] || URG_COLOR[0];
-    let m = pins.get(v.device_id);
+    let m = pins.get(v.key);
     const style = { radius: v.urgency === 3 ? 11 : 9, color: v.location.known ? "#fff" : "#7d0d1c",
                     weight: v.location.known ? 2 : 3, dashArray: v.location.known ? null : "3 3",
                     fillColor: color, fillOpacity: v.status.code === "signal_lost" ? 0.45 : 0.95 };
     if (!m) {
       m = L.circleMarker(pos, style).addTo(map);
-      m.on("click", () => { const c = cards.get(v.device_id); if (c) c.el.scrollIntoView({ behavior: "smooth", block: "center" }); });
-      pins.set(v.device_id, m);
+      m.on("click", () => { const c = cards.get(v.key); if (c) c.el.scrollIntoView({ behavior: "smooth", block: "center" }); });
+      pins.set(v.key, m);
     } else {
       m.setLatLng(pos); m.setStyle(style);
     }
-    const label = `${esc(L10n(v.crisis_label))} · ${esc(v.dev_hex)}` +
+    const label = `${v.source === "sms" ? "✉ SMS · " : ""}${esc(L10n(v.crisis_label))} · ${esc(v.dev_hex)}` +
       (v.location.known ? "" : ` · <b>${esc(L10n(v.location.badge))}</b>`);
     m.bindTooltip(label, { direction: "top", offset: [0, -8] });
   }
   for (const [id, m] of pins) if (!keep.has(id)) { map.removeLayer(m); pins.delete(id); }
   // Follow new victims until the operator moves the map by hand.
-  const newcomer = victims.some((v) => !fitted.has(v.device_id));
-  victims.forEach((v) => fitted.add(v.device_id));
+  const newcomer = victims.some((v) => !fitted.has(v.key));
+  victims.forEach((v) => fitted.add(v.key));
   if (newcomer && !userMoved) {
     const known = victims.filter((v) => v.location.known).map((v) => [v.location.lat, v.location.lon]);
     if (known.length === 1) map.setView(known[0], 15);
@@ -118,7 +132,8 @@ function makeCard(v) {
   el.className = "card";
   el.innerHTML = `
     <div class="row1"><span class="urg"></span><span class="crisis"></span><span class="dev"></span>
-      <span class="confirmed" hidden></span></div>
+      <span class="src"></span><span class="confirmed" hidden></span></div>
+    <div class="smsline" hidden><a class="tel"></a> <span class="raw"></span></div>
     <div class="counts"></div>
     <div class="med" hidden></div>
     <div class="status"><span class="st"></span><span class="life"></span><span class="badge-loc" hidden></span></div>
@@ -128,18 +143,23 @@ function makeCard(v) {
       <select class="instr">${instrOptions(1)}</select>
       <button class="send"></button><button class="clr" hidden></button>
       <span class="ackstate"></span>
+      <div class="manual" hidden><span class="l-manual"></span> <code class="mtext"></code> <button class="copy clr">Copy</button></div>
     </div>`;
   const q = (s) => el.querySelector(s);
   const refs = { urg: q(".urg"), crisis: q(".crisis"), dev: q(".dev"), confirmed: q(".confirmed"), counts: q(".counts"),
                  med: q(".med"), st: q(".st"), life: q(".life"), badge: q(".badge-loc"), meta: q(".meta"),
                  eta: q(".eta"), instr: q(".instr"), send: q(".send"), clr: q(".clr"), ackstate: q(".ackstate"),
-                 leta: q(".l-eta"), lmin: q(".l-min"), error: null, instrLang: lang };
+                 leta: q(".l-eta"), lmin: q(".l-min"), error: null, instrLang: lang,
+                 src: q(".src"), smsline: q(".smsline"), tel: q(".tel"), raw: q(".raw"),
+                 manual: q(".manual"), lmanual: q(".l-manual"), mtext: q(".mtext"), copy: q(".copy") };
+  const sms = v.source === "sms";
   refs.instr.addEventListener("click", (e) => e.stopPropagation());
-  refs.send.addEventListener("click", () => sendAck(v.device_id, refs));
-  refs.clr.addEventListener("click", () => clearAck(v.device_id, refs));
+  refs.send.addEventListener("click", () => (sms ? sendSmsAck(v.sid, refs) : sendAck(v.device_id, refs)));
+  refs.clr.addEventListener("click", () => (sms ? closeSms(v.sid, refs) : clearAck(v.device_id, refs)));
+  refs.copy.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(refs.mtext.textContent); });
   el.addEventListener("click", (e) => {
-    if (e.target.closest(".ackp")) return;
-    const m = pins.get(v.device_id); if (m) { map.panTo(m.getLatLng()); m.openTooltip(); }
+    if (e.target.closest(".ackp") || e.target.closest("a")) return;
+    const m = pins.get(v.key); if (m) { map.panTo(m.getLatLng()); m.openTooltip(); }
   });
   return { el, refs };
 }
@@ -158,13 +178,24 @@ function updateCard(c, v, now) {
   r.life.textContent = v.signs_of_life ? t("life") : t("nolife");
   r.badge.hidden = v.location.known; r.badge.textContent = v.location.known ? "" : L10n(v.location.badge);
   const heard = now - v.last_seen;
-  const radio = (v.rssi == null ? "RSSI ?" : `RSSI ${v.rssi} dBm`) + " · " + (v.snr == null ? "SNR ?" : `SNR ${v.snr} dB`);
+  const sms = v.source === "sms";
+  r.src.className = `src ${v.source}`; r.src.textContent = sms ? t("viaSms") : t("viaLora");
+  r.smsline.hidden = !sms;
+  if (sms) {
+    r.tel.textContent = `📞 ${v.phone || "?"}`; r.tel.href = v.phone ? `tel:${v.phone}` : "#";
+    r.raw.textContent = v.raw || "";
+    if (!v.location.known || v.location.badge) { r.badge.hidden = false; r.badge.textContent = L10n(v.location.badge); }
+  }
+  r.life.hidden = sms;
+  const radio = sms ? `${t("copies")}: ${v.copies}${v.phone_time ? ` · ${t("phoneTime")} ${v.phone_time}` : ""}`
+    : (v.rssi == null ? "RSSI ?" : `RSSI ${v.rssi} dBm`) + " · " + (v.snr == null ? "SNR ?" : `SNR ${v.snr} dB`);
   r.meta.textContent = `${radio} · ${t("heard")} ${ago(heard)} ${t("ago")}` +
     (v.location.known ? ` · ${L10n(v.location.age)}` : "");
   r.leta.textContent = t("eta"); r.lmin.textContent = t("min");
   r.send.textContent = t("send"); r.clr.textContent = t("clear");
   if (r.instrLang !== lang) { const sel = r.instr.value; r.instr.innerHTML = instrOptions(sel); r.instrLang = lang; }
   const a = v.ack;
+  if (sms) { updateSmsAck(r, v); return; }
   r.clr.hidden = !(a.state === "sent" || a.state === "delivered");
   let txt = t("notSent"), cls = "ackstate";
   if (a.state === "sent") { txt = t("sent"); cls += " sent"; }
@@ -173,6 +204,26 @@ function updateCard(c, v, now) {
   else if (a.received) { txt = t("received"); }
   if (r.error) { txt = r.error; cls = "ackstate err"; }
   r.ackstate.className = cls; r.ackstate.textContent = txt;
+}
+
+function updateSmsAck(r, v) {
+  const a = v.ack;
+  r.send.textContent = t("sendSms"); r.clr.textContent = t("closeSos");
+  r.clr.hidden = v.closed; r.send.disabled = v.closed;
+  const rs = a.reply_status;
+  let txt = t("smsNoReply"), cls = "ackstate";
+  if (v.closed) txt = t("closedTxt");
+  else if (a.state === "sms_sent") {
+    txt = (rs === "sent" ? t("smsAckSent") : rs === "failed" ? t("smsFailed") : t("smsManual")) +
+      (a.eta != null ? ` · ${t("eta")} ${a.eta} ${t("min")}` : "");
+    cls += rs === "sent" ? " delivered" : " sent";
+  } else if (rs === "sent") txt = t("smsRcvdSent");
+  else if (rs === "manual" || rs === "failed") { txt = rs === "failed" ? t("smsFailed") : t("smsManual"); cls += " sent"; }
+  if (r.error) { txt = r.error; cls = "ackstate err"; }
+  r.ackstate.className = cls; r.ackstate.textContent = txt;
+  const manual = (rs === "manual" || rs === "failed") && a.reply_text;
+  r.manual.hidden = !manual;
+  if (manual) { r.lmanual.textContent = `${t("sendTo")} ${v.phone || "?"}:`; r.mtext.textContent = a.reply_text; r.copy.textContent = t("copy"); }
 }
 
 function renderQueue() {
@@ -184,14 +235,14 @@ function renderQueue() {
   const queue = $("queue");
   const keep = new Set();
   victims.forEach((v, i) => {
-    keep.add(v.device_id);
-    let c = cards.get(v.device_id);
-    if (!c) { c = makeCard(v); cards.set(v.device_id, c); }
+    keep.add(v.key);
+    let c = cards.get(v.key);
+    if (!c) { c = makeCard(v); cards.set(v.key, c); }
     updateCard(c, v, now);
     if (queue.children[i] !== c.el) queue.insertBefore(c.el, queue.children[i] || null);
-    const prev = seenUpdate.get(v.device_id);
+    const prev = seenUpdate.get(v.key);
     if (prev !== undefined && prev !== v.last_seen) { c.el.classList.remove("flash"); void c.el.offsetWidth; c.el.classList.add("flash"); }
-    seenUpdate.set(v.device_id, v.last_seen);
+    seenUpdate.set(v.key, v.last_seen);
   });
   for (const [id, c] of cards) if (!keep.has(id)) { c.el.remove(); cards.delete(id); }
 }
@@ -214,11 +265,30 @@ function renderHeader() {
   $("lang-en").classList.toggle("on", lang === "en");
   $("lang-hi").classList.toggle("on", lang === "hi");
   document.documentElement.lang = lang;
+  renderSmsPanel();
   $("log").textContent = (state.log || []).slice().reverse().map((e) => {
     const ts = new Date(e.at * 1000).toLocaleTimeString();
     const tag = e.kind === "rx" ? (e.valid ? (e.dup ? " [dup]" : "") : ` [invalid ${e.error}]`) : "";
     return `${ts}  ${e.line}${tag}`;
   }).join("\n");
+}
+
+function renderSmsPanel() {
+  const sm = state.sms || {};
+  $("smsbox").hidden = !sm.enabled;
+  if (!sm.enabled) return;
+  const md = sm.modem || {};
+  const tag = $("smstag");
+  tag.hidden = false;
+  if (md.port) {
+    tag.textContent = `SMS: ${md.connected ? t("connected") : t("disconnected")}` + (md.signal != null ? ` · ${t("signal")} ${md.signal}/31` : "");
+    tag.className = "tag " + (md.connected ? "good" : "bad");
+  } else { tag.textContent = t("smsNoModem"); tag.className = "tag"; }
+  $("smslog").innerHTML = (sm.log || []).map((e) => {
+    const ts = new Date(e.at * 1000).toLocaleTimeString();
+    const dir = e.dir === "in" ? "⬇" : "⬆";
+    return `<div class="sl ${e.dir} ${e.status}"><span class="ts">${ts}</span> ${dir} <b>${esc(e.phone || "?")}</b> <span class="st2">${esc(e.status)}</span><div>${esc(e.text)}</div></div>`;
+  }).join("") || `<div class="meta">${esc(t("smsEmpty"))}</div>`;
 }
 
 function render() { renderHeader(); renderQueue(); if (state) renderMap(state.victims); }
@@ -240,6 +310,30 @@ async function sendAck(deviceId, refs) {
   catch (e) { refs.error = `✗ ${e.message}`; }
   finally { refs.send.disabled = false; renderQueue(); }
 }
+
+async function sendSmsAck(sid, refs) {
+  const raw = refs.eta.value.trim();
+  const eta = raw === "" ? null : Number(raw);
+  if (eta !== null && !(Number.isInteger(eta) && eta >= 0 && eta <= 254)) { refs.error = "ETA 0–254"; renderQueue(); return; }
+  refs.send.disabled = true; refs.error = null;
+  try { await post("/api/sms/ack", { sid, eta, instr: Number(refs.instr.value) }); }
+  catch (e) { refs.error = `✗ ${e.message}`; }
+  finally { refs.send.disabled = false; renderQueue(); }
+}
+
+async function closeSms(sid, refs) {
+  if (!confirm(t("confirmClose"))) return;
+  try { await post("/api/sms/close", { sid, reason: "resolved" }); refs.error = null; }
+  catch (e) { refs.error = `✗ ${e.message}`; }
+  renderQueue();
+}
+
+$("smsadd").addEventListener("click", async () => {
+  const text = $("smstext").value.trim(), sender = $("smsfrom").value.trim();
+  if (!text) return;
+  try { await post("/api/sms/inbound", { text, sender }); $("smstext").value = ""; $("smserr").textContent = ""; }
+  catch (e) { $("smserr").textContent = `✗ ${e.message}`; }
+});
 
 async function clearAck(deviceId, refs) {
   try { await post("/api/ackclr", { device_id: deviceId }); refs.error = null; }
