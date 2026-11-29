@@ -18,7 +18,12 @@ import java.io.File
  * ~1–3 s), never at SOS time. Models live in the app's external files dir, pushed by tools/push_models.sh.
  */
 class Engines(private val context: Context) {
-    val modelsDir: File get() = File(context.getExternalFilesDir(null), "models")
+    /**
+     * App-private `files/models` first (push_models.sh copies there with `run-as`: scoped storage can hide files that
+     * adb pushed into Android/data), then the external files dir.
+     */
+    val modelsDir: File get() = File(context.filesDir, "models").takeIf { File(it, "silero_vad.onnx").isFile }
+        ?: File(context.getExternalFilesDir(null), "models")
 
     @Volatile var recognizer: OfflineRecognizer? = null
         private set

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trata responder (fallback console)</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0e1116;color:#f2f4f7;margin:0;padding:16px}
+.card{background:#1a1f27;border-radius:12px;padding:14px;margin:10px 0;border-left:8px solid #9aa4b2}
+.critical{border-color:#ff4d4f}.high{border-color:#ffb020}.low{border-color:#3ddc84}
+.t{font-size:22px;margin:6px 0}.dim{color:#9aa4b2;font-size:14px}.safe{color:#3ddc84;font-weight:700}
+button,input,select{font-size:15px;padding:6px 10px;margin:4px 4px 0 0;border-radius:8px;border:0}
+input{width:70px}a{color:#7cc4ff}
+</style></head><body>
+<h2>Trata responder <span class="dim">(fallback console)</span></h2>
+<div id="login"><input id="u" placeholder="username" style="width:140px"><input id="p" type="password" placeholder="password" style="width:140px"><button onclick="login()">Log in</button> <span id="lm"></span></div>
+<div id="list"></div>
+<script>
+const U=['','Help is on the way. Stay where you are.','Tap on pipes or walls.','Cover nose and mouth.','Move higher if safe.','Away from windows.','No lift.','Save battery.','Shout when you hear rescuers.'];
+async function login(){const r=await fetch('/api/responder/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u.value,password:p.value})});
+ lm.textContent=r.ok?'':'login failed';if(r.ok){document.getElementById('login').style.display='none';load();ws();}}
+function esc(s){return String(s??'?').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function load(){const r=await fetch('/api/sos');if(!r.ok)return;const d=await r.json();list.innerHTML=d.items.map(card).join('')||'<p class=dim>No SOS yet.</p>'}
+function card(c){const f=c.fields||{},l=c.last_location;
+ return `<div class="card ${esc(c.urgency)}"><b>${esc(c.urgency).toUpperCase()}</b> · ${esc(f.crisis)} · ${esc(f.headcount)} people · ${esc(f.injured)} injured · floor ${esc(f.floor)}
+ <div class=t>${esc(c.transcript||'(no speech)')}</div>
+ <div class=dim>${esc(c.user?.name)} <a href="tel:${esc(c.user?.phone)}">${esc(c.user?.phone)}</a> · ${esc(c.id.slice(0,6))} · ${esc(c.received_at)} · battery ${esc(c.last_battery_pct)}% · medical ${esc((c.medical?.medical_flags||[]).join(', '))} ${esc(c.medical?.blood_group||'')}
+ ${l?` · <a target=_blank href="https://maps.google.com/?q=${l.lat},${l.lon}">map</a>${l.manual?' (manual)':''}`:' · location ?'}</div>
+ <div>state <b>${esc(c.state)}</b>${c.ack?` · ETA ${esc(c.ack.eta_min)} min`:''} ${c.user_safe?'<span class=safe>· USER REPORTS SAFE</span>':''}</div>
+ ${c.state!=='closed'?`<input id="e${c.id}" placeholder="ETA" type=number><select id="i${c.id}">${U.map((t,i)=>`<option value=${i}>${i?i+' '+t:'no instruction'}</option>`).join('')}</select>
+ <button onclick="ack('${c.id}')">Send ACK</button><button onclick="cls('${c.id}')">Close</button>`:''}</div>`}
+async function ack(id){const e=document.getElementById('e'+id).value;await fetch(`/api/sos/${id}/ack`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eta_min:e===''?null:+e,instruction:+document.getElementById('i'+id).value})});load()}
+async function cls(id){await fetch(`/api/sos/${id}/close`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'resolved'})});load()}
+function ws(){const s=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');s.onmessage=load;s.onclose=()=>setTimeout(ws,2000)}
+setInterval(load,5000);load().then(()=>{});
+</script></body></html>

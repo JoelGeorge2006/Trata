@@ -187,7 +187,7 @@ class ArmedService : Service() {
                     override fun isoNow() = OffsetDateTime.now().toString()
                     override fun hhmm() = SimpleDateFormat("HH:mm", Locale.US).format(Date())
                 }
-                val goldenFile = File(getExternalFilesDir("golden"), "hi.wav")
+                val goldenFile = listOf(File(filesDir, "golden/hi.wav"), File(getExternalFilesDir("golden"), "hi.wav")).firstOrNull { it.isFile } ?: File(filesDir, "golden/hi.wav")
                 val ears = if (golden && goldenFile.isFile) WavEars(g.engines, goldenFile) else g.ears
                 val record = OnlineSosFlow(
                     ears = ears, mouth = g.mouth, api = g.api, sms = AndroidSms(this@ArmedService),
@@ -232,8 +232,10 @@ class ArmedService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setFullScreenIntent(full, true)
             .setOngoing(true)
-            .addAction(0, "CANCEL", pi(ACTION_CANCEL, 4))
-            .addAction(0, "SEND NOW", pi(ACTION_START_NOW, 5))
+            .setContentIntent(full)
+            // No action buttons: Nothing OS's in-call helper auto-fires the first action of a full-screen
+            // notification (it cancelled the countdown on the CMF Phone 2 Pro). Cancel / Send now live on the
+            // countdown screen; "Trata ruko" and the power button also work.
             .build()
         getSystemService(NotificationManager::class.java).notify(COUNTDOWN_ID, n)
         // Open the screen directly too (allowed while our UI is visible; otherwise the full-screen intent does it).

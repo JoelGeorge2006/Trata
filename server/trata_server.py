@@ -1,0 +1,462 @@
+"""
+Trata online backend: implements app/API.md v1 (phone app <-> server <-> responder dashboard).
+
+    pip install -r server/requirements.txt
+    cp server/.env.example server/.env    # set the responder password + phone
+    python -m uvicorn server.trata_server:app --host 0.0.0.0 --port 8000
+
+SQLite, hashed passwords (PBKDF2), hashed device tokens, responder session cookie, login rate limit,
+ownership checks on every SOS route, no bodies / tokens / personal data in logs.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+HERE = Path(__file__).resolve().parent
+
+
+def _load_env(path: Path) -> None:
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_env(HERE / ".env")
+
+EMERGENCY = {"112", "100", "101", "102", "108"}
+RESPONDER_USERNAME = os.environ.get("RESPONDER_USERNAME", "responder")
+RESPONDER_PASSWORD = os.environ.get("RESPONDER_PASSWORD", "")
+RESPONDER_PHONE = os.environ.get("RESPONDER_PHONE", "")
+DATABASE_PATH = os.environ.get("DATABASE_PATH", str(HERE / "trata.db"))
+
+
+def _check_config() -> None:
+    if not RESPONDER_PASSWORD or RESPONDER_PASSWORD in {"change-me", "changeme", "password"} or len(RESPONDER_PASSWORD) < 8:
+        raise SystemExit("Set RESPONDER_PASSWORD (8+ chars, not the placeholder) in server/.env")
+    digits = re.sub(r"\D", "", RESPONDER_PHONE)
+    if digits in EMERGENCY or (digits.startswith("91") and digits[2:] in EMERGENCY):
+        raise SystemExit("RESPONDER_PHONE must not be an emergency number (112/100/101/102/108)")
+    if not re.fullmatch(r"\+[1-9]\d{7,14}", RESPONDER_PHONE):
+        raise SystemExit("RESPONDER_PHONE must be E.164, e.g. +918921901612")
+
+
+_check_config()
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="milliseconds")
+
+
+# ---- storage ---------------------------------------------------------------------------------------------------
+
+_db_lock = threading.Lock()
+_db = sqlite3.connect(DATABASE_PATH, check_same_thread=False)
+_db.row_factory = sqlite3.Row
+_db.executescript(
+    """
+    PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, phone TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+        pw_salt BLOB NOT NULL, pw_hash BLOB NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, device TEXT,
+        created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, medical_flags TEXT NOT NULL, blood_group TEXT,
+        updated_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS sos (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, request TEXT NOT NULL,
+        state TEXT NOT NULL, received_at TEXT NOT NULL, user_safe INTEGER NOT NULL DEFAULT 0, ack TEXT,
+        closed_at TEXT, close_reason TEXT, updated_at TEXT NOT NULL, last_location TEXT, last_battery_pct INTEGER,
+        last_update_at TEXT, sms_fallback_sent INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS updates (id TEXT PRIMARY KEY, sos_id TEXT NOT NULL, body TEXT NOT NULL,
+        received_at TEXT NOT NULL);
+    """
+)
+
+
+def q(sql: str, args: tuple = (), one: bool = False):
+    with _db_lock:
+        cur = _db.execute(sql, args)
+        _db.commit()
+        rows = cur.fetchall()
+    return (rows[0] if rows else None) if one else rows
+
+
+def hash_pw(pw: str, salt: Optional[bytes] = None) -> tuple[bytes, bytes]:
+    salt = salt or secrets.token_bytes(16)
+    return salt, hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000)
+
+
+def sha(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+# ---- helpers ---------------------------------------------------------------------------------------------------
+
+def err(code: str, msg: str, status: int, headers: Optional[dict] = None) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": msg}}, status_code=status, headers=headers)
+
+
+PHONE_RE = re.compile(r"\+[1-9]\d{7,14}")
+CRISIS = {"collapse", "flood", "fire", "earthquake", "landslide", "trapped", "medical", "cyclone", "stampede", "gas_leak", "other"}
+URGENCY = {"low", "high", "critical"}
+_fails: dict[str, list[float]] = {}
+
+
+def rate_limited(*keys: str) -> bool:
+    t = time.time()
+    for k in keys:
+        _fails[k] = [x for x in _fails.get(k, []) if t - x < 900]
+        if len(_fails[k]) >= 5:
+            return True
+    return False
+
+
+def record_fail(*keys: str) -> None:
+    for k in keys:
+        _fails.setdefault(k, []).append(time.time())
+
+
+def client_ip(req: Request) -> str:
+    return req.headers.get("cf-connecting-ip") or (req.client.host if req.client else "?")
+
+
+def user_from(req: Request) -> Optional[sqlite3.Row]:
+    auth = req.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        return None
+    t = q("SELECT user_id FROM tokens WHERE token_hash=? AND revoked=0", (sha(auth[7:].strip()),), one=True)
+    return q("SELECT * FROM users WHERE id=?", (t["user_id"],), one=True) if t else None
+
+
+_sessions: dict[str, float] = {}  # responder session token hash -> expiry
+
+
+def responder_ok(req_or_ws: Any) -> bool:
+    tok = req_or_ws.cookies.get("trata_session")
+    if not tok:
+        return False
+    exp = _sessions.get(sha(tok))
+    return exp is not None and exp > time.time()
+
+
+def user_json(u: sqlite3.Row) -> dict:
+    return {"id": u["id"], "phone": u["phone"], "name": u["name"]}
+
+
+def profile_json(user_id: str) -> Optional[dict]:
+    p = q("SELECT * FROM profiles WHERE user_id=?", (user_id,), one=True)
+    if not p:
+        return None
+    return {"medical_flags": json.loads(p["medical_flags"]), "blood_group": p["blood_group"], "updated_at": p["updated_at"]}
+
+
+def status_json(s: sqlite3.Row) -> dict:
+    return {
+        "id": s["id"], "state": s["state"], "received_at": s["received_at"], "user_safe": bool(s["user_safe"]),
+        "ack": json.loads(s["ack"]) if s["ack"] else None, "closed_at": s["closed_at"], "close_reason": s["close_reason"],
+        "updated_at": s["updated_at"],
+    }
+
+
+def card_json(s: sqlite3.Row) -> dict:
+    u = q("SELECT * FROM users WHERE id=?", (s["user_id"],), one=True)
+    req = json.loads(s["request"])
+    return {
+        **req, **status_json(s), "source": "internet",
+        "user": {"name": u["name"], "phone": u["phone"]} if u else None,
+        "last_location": json.loads(s["last_location"]) if s["last_location"] else req.get("location"),
+        "last_battery_pct": s["last_battery_pct"], "last_update_at": s["last_update_at"],
+        "sms_fallback_sent": bool(s["sms_fallback_sent"]),
+    }
+
+
+URG_RANK = {"critical": 0, "high": 1, "low": 2}
+
+# ---- app -------------------------------------------------------------------------------------------------------
+
+app = FastAPI(title="Trata API", version="1", docs_url=None, redoc_url=None, openapi_url=None)
+_sockets: set[WebSocket] = set()
+_loop: Optional[asyncio.AbstractEventLoop] = None
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    global _loop
+    _loop = asyncio.get_running_loop()
+    print(f"Trata API ready. Responder login '{RESPONDER_USERNAME}', responder phone ends ...{RESPONDER_PHONE[-4:]}")
+
+
+async def broadcast(kind: str, sos_id: str) -> None:
+    s = q("SELECT * FROM sos WHERE id=?", (sos_id,), one=True)
+    if not s:
+        return
+    msg = json.dumps({"type": kind, "sos": card_json(s)}, ensure_ascii=False)
+    for ws in list(_sockets):
+        try:
+            await ws.send_text(msg)
+        except Exception:
+            _sockets.discard(ws)
+
+
+async def body(req: Request) -> Any:
+    try:
+        return await req.json()
+    except Exception:
+        return None
+
+
+# ---- user auth -------------------------------------------------------------------------------------------------
+
+def auth_response(u: sqlite3.Row, device: str, status: int) -> JSONResponse:
+    tok = secrets.token_urlsafe(32)
+    q("INSERT INTO tokens(token_hash,user_id,device,created_at) VALUES(?,?,?,?)", (sha(tok), u["id"], device[:80], now()))
+    return JSONResponse({"token": tok, "user": user_json(u), "responder_phone": RESPONDER_PHONE}, status_code=status)
+
+
+@app.post("/api/auth/register")
+async def register(req: Request):
+    b = await body(req) or {}
+    phone, pw, name = str(b.get("phone", "")), str(b.get("password", "")), str(b.get("name", "")).strip()
+    if not PHONE_RE.fullmatch(phone) or len(pw) < 8 or not name or len(name) > 80:
+        return err("validation_error", "phone (E.164), password (8+) and name are required", 422)
+    if q("SELECT 1 FROM users WHERE phone=?", (phone,), one=True):
+        return err("phone_taken", "this phone number is already registered", 409)
+    salt, h = hash_pw(pw)
+    uid = "u_" + secrets.token_hex(4)
+    q("INSERT INTO users VALUES(?,?,?,?,?,?)", (uid, phone, name, salt, h, now()))
+    return auth_response(q("SELECT * FROM users WHERE id=?", (uid,), one=True), str(b.get("device_name", "")), 201)
+
+
+@app.post("/api/auth/login")
+async def login(req: Request):
+    b = await body(req) or {}
+    phone, pw = str(b.get("phone", "")), str(b.get("password", ""))
+    keys = (f"p:{phone}", f"ip:{client_ip(req)}")
+    if rate_limited(*keys):
+        return err("rate_limited", "too many attempts", 429, {"Retry-After": "900"})
+    u = q("SELECT * FROM users WHERE phone=?", (phone,), one=True)
+    if not u or not hmac.compare_digest(hash_pw(pw, u["pw_salt"])[1], u["pw_hash"]):
+        record_fail(*keys)
+        return err("unauthorized", "wrong phone number or password", 401)
+    return auth_response(u, str(b.get("device_name", "")), 200)
+
+
+@app.post("/api/auth/logout")
+async def logout(req: Request):
+    u = user_from(req)
+    if not u:
+        return err("unauthorized", "missing or bad token", 401)
+    q("UPDATE tokens SET revoked=1 WHERE token_hash=?", (sha(req.headers["authorization"][7:].strip()),))
+    return Response(status_code=204)
+
+
+@app.get("/api/me")
+async def me(req: Request):
+    u = user_from(req)
+    if not u:
+        return err("unauthorized", "missing or bad token", 401)
+    return {"user": user_json(u), "profile": profile_json(u["id"]), "responder_phone": RESPONDER_PHONE}
+
+
+@app.put("/api/me/profile")
+async def put_profile(req: Request):
+    u = user_from(req)
+    if not u:
+        return err("unauthorized", "missing or bad token", 401)
+    b = await body(req) or {}
+    flags = [str(f) for f in (b.get("medical_flags") or [])][:16]
+    q("INSERT OR REPLACE INTO profiles VALUES(?,?,?,?)", (u["id"], json.dumps(flags), b.get("blood_group"), now()))
+    return profile_json(u["id"])
+
+
+# ---- SOS (user) ------------------------------------------------------------------------------------------------
+
+@app.post("/api/sos")
+async def create_sos(req: Request):
+    u = user_from(req)
+    if not u:
+        return err("unauthorized", "missing or bad token", 401)
+    b = await body(req)
+    if not isinstance(b, dict) or not re.fullmatch(r"[0-9a-fA-F-]{8,64}", str(b.get("id", ""))):
+        return err("validation_error", "id (uuid) required", 422)
+    f = b.get("fields") or {}
+    if b.get("urgency") not in URGENCY or (f.get("crisis") is not None and f.get("crisis") not in CRISIS):
+        return err("validation_error", "bad urgency or crisis", 422)
+    sid = b["id"]
+    existing = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if existing:
+        if existing["user_id"] != u["id"]:
+            return err("id_conflict", "id belongs to another user", 409)
+        return JSONResponse(status_json(existing), status_code=200)  # idempotent: first write wins
+    t = now()
+    q(
+        "INSERT INTO sos(id,user_id,request,state,received_at,updated_at,last_battery_pct,sms_fallback_sent) VALUES(?,?,?,?,?,?,?,?)",
+        (sid, u["id"], json.dumps(b, ensure_ascii=False), "open", t, t, b.get("battery_pct"), int(bool(b.get("sms_fallback_sent")))),
+    )
+    print(f"{t} NEW SOS {sid[:6]} urgency={b.get('urgency')} crisis={f.get('crisis')}")
+    await broadcast("sos.created", sid)
+    return JSONResponse(status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True)), status_code=201)
+
+
+def owned(req: Request, sid: str):
+    u = user_from(req)
+    if not u:
+        return None, err("unauthorized", "missing or bad token", 401)
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not s or s["user_id"] != u["id"]:
+        return None, err("not_found", "no such SOS", 404)
+    return s, None
+
+
+@app.post("/api/sos/{sid}/updates")
+async def sos_update(sid: str, req: Request):
+    s, e = owned(req, sid)
+    if e:
+        return e
+    b = await body(req) or {}
+    uid = str(b.get("id", ""))
+    if not uid:
+        return err("validation_error", "update id required", 422)
+    if not q("SELECT 1 FROM updates WHERE id=?", (uid,), one=True):
+        t = now()
+        q("INSERT INTO updates VALUES(?,?,?,?)", (uid, sid, json.dumps(b), t))
+        sets, args = ["updated_at=?", "last_update_at=?"], [t, t]
+        if b.get("location"):
+            sets.append("last_location=?"); args.append(json.dumps(b["location"]))
+        if b.get("battery_pct") is not None:
+            sets.append("last_battery_pct=?"); args.append(int(b["battery_pct"]))
+        if b.get("user_safe"):
+            sets.append("user_safe=1")
+            print(f"{t} SOS {sid[:6]} user reports SAFE")
+        if b.get("sms_fallback_sent"):
+            sets.append("sms_fallback_sent=1")
+        q(f"UPDATE sos SET {', '.join(sets)} WHERE id=?", (*args, sid))
+        await broadcast("sos.updated", sid)
+    return status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True))
+
+
+@app.get("/api/sos/{sid}/status")
+async def sos_status(sid: str, req: Request):
+    s, e = owned(req, sid)
+    return e or status_json(s)
+
+
+# ---- responder -------------------------------------------------------------------------------------------------
+
+@app.post("/api/responder/login")
+async def responder_login(req: Request):
+    b = await body(req) or {}
+    keys = (f"r:{b.get('username')}", f"rip:{client_ip(req)}")
+    if rate_limited(*keys):
+        return err("rate_limited", "too many attempts", 429, {"Retry-After": "900"})
+    if not (hmac.compare_digest(str(b.get("username", "")), RESPONDER_USERNAME) and
+            hmac.compare_digest(str(b.get("password", "")), RESPONDER_PASSWORD)):
+        record_fail(*keys)
+        return err("unauthorized", "wrong username or password", 401)
+    tok = secrets.token_urlsafe(32)
+    _sessions[sha(tok)] = time.time() + 12 * 3600
+    r = Response(status_code=204)
+    secure = req.url.scheme == "https" or req.headers.get("x-forwarded-proto") == "https"
+    r.set_cookie("trata_session", tok, httponly=True, secure=secure, samesite="strict", max_age=12 * 3600)
+    return r
+
+
+@app.post("/api/responder/logout")
+async def responder_logout(req: Request):
+    tok = req.cookies.get("trata_session")
+    if tok:
+        _sessions.pop(sha(tok), None)
+    r = Response(status_code=204)
+    r.delete_cookie("trata_session")
+    return r
+
+
+@app.get("/api/sos")
+async def list_sos(req: Request, state: Optional[str] = None):
+    if not responder_ok(req):
+        return err("forbidden", "responder login required", 403)
+    rows = q("SELECT * FROM sos" + (" WHERE state=?" if state else ""), (state,) if state else ())
+    cards = [card_json(s) for s in rows]
+    cards.sort(key=lambda c: c.get("received_at") or "", reverse=True)
+    cards.sort(key=lambda c: (c["state"] == "closed", URG_RANK.get(c.get("urgency"), 3)))
+    return {"items": cards}
+
+
+@app.post("/api/sos/{sid}/ack")
+async def ack(sid: str, req: Request):
+    if not responder_ok(req):
+        return err("forbidden", "responder login required", 403)
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not s:
+        return err("not_found", "no such SOS", 404)
+    b = await body(req) or {}
+    eta = b.get("eta_min")
+    instr = int(b.get("instruction", 0) or 0)
+    if (eta is not None and not (isinstance(eta, int) and 0 <= eta <= 254)) or not 0 <= instr <= 8:
+        return err("validation_error", "eta_min 0-254 or null, instruction 0-8", 422)
+    t = now()
+    state = "closed" if s["state"] == "closed" else "acknowledged"
+    q("UPDATE sos SET ack=?, state=?, updated_at=? WHERE id=?", (json.dumps({"at": t, "eta_min": eta, "instruction": instr}), state, t, sid))
+    await broadcast("sos.updated", sid)
+    return status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True))
+
+
+@app.post("/api/sos/{sid}/close")
+async def close(sid: str, req: Request):
+    if not responder_ok(req):
+        return err("forbidden", "responder login required", 403)
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not s:
+        return err("not_found", "no such SOS", 404)
+    b = await body(req) or {}
+    reason = b.get("reason", "resolved")
+    if reason not in {"resolved", "user_safe", "false_alarm", "duplicate"}:
+        return err("validation_error", "bad reason", 422)
+    t = now()
+    q("UPDATE sos SET state='closed', closed_at=?, close_reason=?, updated_at=? WHERE id=?", (t, reason, t, sid))
+    await broadcast("sos.updated", sid)
+    return status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True))
+
+
+@app.websocket("/ws")
+async def ws(websocket: WebSocket):
+    if not responder_ok(websocket):
+        await websocket.close(code=4403)
+        return
+    await websocket.accept()
+    _sockets.add(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        _sockets.discard(websocket)
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "time": now()}
+
+
+@app.get("/")
+async def responder_page():
+    """Minimal fallback responder console (the real dashboard is built separately)."""
+    return FileResponse(HERE / "responder.html")
