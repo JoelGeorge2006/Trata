@@ -5,6 +5,7 @@ import android.os.BatteryManager
 import android.util.Log
 import app.trata.core.online.ApiLocation
 import app.trata.core.online.ApiResult
+import app.trata.core.online.SmsReply
 import app.trata.core.online.SosApi
 import app.trata.core.online.SosRecord
 import app.trata.core.online.SosStatus
@@ -131,6 +132,35 @@ class Outbox(
             if (res is ApiResult.Ok) applyStatus(id, res.value)
         }
         flushSpeech()
+    }
+
+    /**
+     * A base-station reply by SMS (mobile network, no internet). Applies it to the matching SOS
+     * and speaks it now (after any call), like an online status change. Returns true if it matched.
+     */
+    suspend fun onSmsReply(sender: String, text: String): Boolean {
+        val reply = SmsReply.parse(text) ?: return false
+        val rec = store.all().firstOrNull { reply.matches(it.request.id) } ?: run {
+            Log.w(TAG, "SMS reply for unknown SOS ${reply.sid}")
+            return false
+        }
+        val id = rec.request.id
+        val next = reply.applyTo(rec.status, id, iso())
+        val up = store.update(id) { it.copy(status = next, smsReply = true) } ?: return false
+        if (current.value == null || current.value?.request?.id == id) current.value = up
+        if (speechFor != id) { speechFor = id; speech = StatusSpeech() }
+        speech.onStatus(next)?.let(pendingSpeech::addLast)
+        Log.i(TAG, "SMS reply from base: ${reply.javaClass.simpleName} for ${reply.sid}")
+        flushSpeech()
+        return true
+    }
+
+    /** Voice first: say the current status of this SOS again (the "Repeat" button). */
+    suspend fun repeatStatus(id: String) {
+        val r = store.get(id) ?: return
+        val u = r.status?.let { StatusSpeech().onStatus(it) }
+            ?: if (r.smsSent) StatusSpeech().onUploadFailedSmsSent() else null
+        u?.let { runCatching { speak(it) } }
     }
 
     private suspend fun applyStatus(id: String, s: SosStatus) {

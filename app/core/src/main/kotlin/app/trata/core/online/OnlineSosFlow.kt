@@ -43,6 +43,8 @@ data class SosRecord(
     val request: SosRequest,
     val uploaded: Boolean = false,
     val smsSent: Boolean = false,
+    /** The base station answered by SMS (mobile network, no internet). */
+    val smsReply: Boolean = false,
     val called: Boolean = false,
     val status: SosStatus? = null,
     val userSafe: Boolean = false,

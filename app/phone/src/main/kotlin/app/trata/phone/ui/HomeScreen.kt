@@ -34,12 +34,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
+import app.trata.core.readback.Keys
+import app.trata.core.alert.Language
+import app.trata.core.readback.PhraseBook
 import app.trata.core.online.OnlineStatus
 import app.trata.core.online.SosRecord
 import app.trata.phone.data.Settings
 import app.trata.phone.graph
 import app.trata.phone.service.ArmedService
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Online spec §5 screens 3 + 5: Home (armed, connection, SOS) and the active SOS (status, ETA, "I am safe"). */
 @Composable
@@ -107,11 +112,19 @@ private fun ActiveSos(r: SosRecord, liveTranscript: String?) {
         closed -> "Closed by responder" to Palette.dim
         s?.ack != null -> ("Rescue team acknowledged ✓" + (s.ack?.etaMin?.let { " · ETA $it min" } ?: "")) to Palette.green
         r.uploaded -> "Received by server ✓" to Palette.green
-        r.smsSent -> "Sent by SMS only · retrying upload" to Palette.amber
+        r.smsReply -> "Rescue team got your SMS ✓" to Palette.green
+        r.smsSent -> "Sent by SMS · waiting for the rescue team's reply" to Palette.amber
         else -> "Saved · retrying upload" to Palette.amber
     }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().background(Palette.card, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!r.uploaded && (r.smsSent || r.smsReply)) SmsBanner(r)
         Text(label, color = color, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Button(
+            onClick = { scope.launch { ctx.graph.outbox.repeatStatus(r.request.id) } },
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Palette.bg, contentColor = Palette.text),
+        ) { Text("🔊 फिर से सुनें · Repeat", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
         Text("SOS ${r.request.id.take(6)} · ${r.request.createdAt.take(16).replace('T', ' ')}" + if (r.called) " · call placed" else "", color = Palette.dim, fontSize = 13.sp)
         val t = liveTranscript ?: r.request.transcript
         Text(if (t.isNullOrBlank()) "(no speech recognised)" else "“$t”", color = Palette.text, fontSize = 22.sp)
@@ -132,6 +145,32 @@ private fun ActiveSos(r: SosRecord, liveTranscript: String?) {
                 modifier = Modifier.fillMaxWidth().height(64.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.green, contentColor = Color.Black),
             ) { Text("I am safe · मैं सुरक्षित हूं", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** No internet, but mobile network: the SOS went by SMS and the rescue team answers by SMS. */
+@Composable
+private fun SmsBanner(r: SosRecord) {
+    val s = r.status
+    Column(
+        Modifier.fillMaxWidth().background(Color(0xFF2A1F45), RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("✉ इंटरनेट नहीं · SMS से बात हो रही है", color = Color(0xFFD9C8FF), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("No internet · talking to the rescue team by SMS", color = Palette.dim, fontSize = 13.sp)
+        val step = when {
+            s?.isClosed == true -> "3/3 · SOS बंद"
+            s?.ack != null -> "2/3 · बचाव दल आ रहा है"
+            r.smsReply -> "1/3 · संदेश मिल गया"
+            else -> "0/3 · जवाब का इंतज़ार…"
+        }
+        Text(step, color = Palette.text, fontSize = 16.sp)
+        s?.ack?.let { a ->
+            a.etaMin?.let { Text("⏱ $it मिनट · ETA $it min", color = Palette.green, fontSize = 34.sp, fontWeight = FontWeight.Black) }
+            if (a.instruction in 1..8) {
+                Text(PhraseBook.text(Language.HINDI, Keys.instr(a.instruction)), color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

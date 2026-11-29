@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug only: inject a base-station SMS reply from adb (see DebugSmsReceiver). -->
+        <receiver android:name="app.trata.phone.online.DebugSmsReceiver" android:exported="true" />
+    </application>
+</manifest>
