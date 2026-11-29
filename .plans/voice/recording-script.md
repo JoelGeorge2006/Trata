@@ -1,6 +1,6 @@
 # Trata voice recording script (Hindi and Tamil speakers)
 
-Two sessions per speaker, about 1.5 hours in total. Each speaker records **only their own language**.
+**Record Session A only (~20 min per speaker).** Session B is **deferred**: the phone reads back with Android text-to-speech for now. Keep the Session B tables for later. Each speaker records **only their own language**.
 
 ## How to record
 
@@ -66,7 +66,7 @@ File names: `gate/H0_quiet_1`, `gate/H0_quiet_2`, `gate/H0_noisy_1`, and so on.
 
 ---
 
-## Session B: phone voice clips (~45–60 min, 85 lines)
+## Session B: phone voice clips (~45–60 min, 85 lines). DEFERRED: do not record yet
 
 Folder: `hi/clips/` or `ta/clips/`. One take per line, with a calm voice.
 
