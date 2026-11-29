@@ -17,7 +17,8 @@ const UI = {
 };
 const URG_COLOR = { 3: "#c8102e", 2: "#e06c00", 1: "#2f7d32", 0: "#6b7280" };
 
-let lang = localStorage.getItem("trata.lang") === "hi" ? "hi" : "en";
+const urlLang = new URLSearchParams(location.search).get("lang");  // ?lang=hi|en overrides the saved choice
+let lang = (urlLang || localStorage.getItem("trata.lang")) === "hi" ? "hi" : "en";
 let state = null;
 let serverOffset = 0;          // server clock - browser clock
 const cards = new Map();       // device_id -> {el, refs}

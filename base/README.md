@@ -97,7 +97,7 @@ Speech triggers, at most one utterance per packet:
 - signs of life 0→1
 - confirmation arriving
 
-Duplicates, profiles and unchanged beacons are silent. English by default. When the EN/HI toggle is on HI and the Piper `hi_IN` voice is present, alerts are spoken in Hindi.
+Duplicates, profiles and unchanged beacons are silent. English by default. When the EN/HI toggle is on HI and the Piper `hi_IN` voice is present, alerts are spoken in Hindi. There is one speech queue, so the language comes from whichever dashboard set it last (each page sends its choice when it connects). `?lang=hi` in the URL selects Hindi.
 
 ## Tests
 

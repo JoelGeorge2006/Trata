@@ -160,3 +160,6 @@ class Database:
         with self.lock:
             self.conn.executescript("DELETE FROM packets; DELETE FROM victims; DELETE FROM acks; "
                                     "DELETE FROM sqlite_sequence;")
+            for t in ("sms_sos", "sms_log"):  # created by the SMS desk; may not exist yet
+                if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name=?", (t,)).fetchone():
+                    self.conn.execute(f"DELETE FROM {t}")

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -67,8 +67,25 @@ class Hub:
             asyncio.run_coroutine_threadsafe(self.send_all(text), self.loop)
 
 
+class SmsInBody(BaseModel):
+    text: str
+    sender: str = ""
+
+
+class SmsAckBody(BaseModel):
+    sid: str
+    eta: Optional[int] = None
+    instr: int = 0
+
+
+class SmsCloseBody(BaseModel):
+    sid: str
+    reason: str = "resolved"
+
+
 def create_app(engine: Engine, link: Any = None, speech: Any = None, tiles: Any = None,
-               settings: Optional[Settings] = None) -> FastAPI:
+               settings: Optional[Settings] = None, sms: Any = None, modem: Any = None,
+               sms_token: Optional[str] = None) -> FastAPI:
     settings = settings or Settings()
     hub = Hub()
 
@@ -94,7 +111,12 @@ def create_app(engine: Engine, link: Any = None, speech: Any = None, tiles: Any 
         return json.dumps({
             "type": "state",
             "now": engine.clock(),
-            "victims": engine.snapshot(settings.base_lat, settings.base_lon),
+            "victims": render.sort_queue(engine.snapshot(settings.base_lat, settings.base_lon)
+                                         + (sms.views(settings.base_lat, settings.base_lon) if sms else [])),
+            "sms": {"enabled": sms is not None,
+                    "modem": {"port": getattr(modem, "port", None), "connected": bool(modem and modem.connected),
+                              "signal": getattr(modem, "signal", None)},
+                    "log": sms.log_rows(20) if sms else []},
             "base": {"lat": settings.base_lat, "lon": settings.base_lon},
             "board": {"connected": bool(link and link.connected), "port": getattr(link, "port", None),
                       "hello": board.hello, "fw": board.fw, "sf": board.sf,
@@ -114,6 +136,8 @@ def create_app(engine: Engine, link: Any = None, speech: Any = None, tiles: Any 
             hub.push_threadsafe(state_json())
 
     engine.on_change = lambda event: push()
+    if sms is not None:
+        sms.on_change = push
     app.state.push = push
 
     @app.get("/")
@@ -188,6 +212,53 @@ def create_app(engine: Engine, link: Any = None, speech: Any = None, tiles: Any 
         if enc:
             headers["Content-Encoding"] = enc
         return Response(data, media_type=ctype, headers=headers)
+
+    # --- SMS path (mobile network, no internet) -------------------------------------
+    def _need_sms() -> Any:
+        if sms is None:
+            raise HTTPException(503, "SMS desk disabled")
+        return sms
+
+    @app.post("/api/sms/inbound")
+    async def api_sms_inbound(request: Request) -> Dict[str, Any]:
+        """For an SMS-forwarder phone on the LAN, or the dashboard's paste box.
+
+        Accepts JSON or form data. Field names used by common forwarder apps are accepted:
+        text|message|msg|body and sender|from|phone|number.
+        """
+        desk = _need_sms()
+        if sms_token and request.headers.get("x-trata-token") != sms_token \
+                and request.query_params.get("token") != sms_token:
+            raise HTTPException(401, "bad token")
+        ctype = request.headers.get("content-type", "")
+        data: Dict[str, Any] = {}
+        if "json" in ctype:
+            data = await request.json()
+        else:
+            data = dict(await request.form())
+        text = next((str(data[k]) for k in ("text", "message", "msg", "body") if data.get(k)), "")
+        sender = next((str(data[k]) for k in ("sender", "from", "phone", "number") if data.get(k)), "")
+        if not text.strip():
+            raise HTTPException(400, "empty SMS text")
+        return desk.inbound(sender, text)
+
+    @app.post("/api/sms/ack")
+    def api_sms_ack(body: SmsAckBody) -> Dict[str, Any]:
+        desk = _need_sms()
+        try:
+            return {"ok": True, **desk.ack(body.sid.lower(), body.eta, body.instr)}
+        except KeyError:
+            raise HTTPException(404, "unknown SMS SOS")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/sms/close")
+    def api_sms_close(body: SmsCloseBody) -> Dict[str, Any]:
+        desk = _need_sms()
+        try:
+            return {"ok": True, **desk.close(body.sid.lower(), body.reason)}
+        except KeyError:
+            raise HTTPException(404, "unknown SMS SOS")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     return app

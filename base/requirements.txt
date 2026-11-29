@@ -4,4 +4,5 @@
 fastapi>=0.110
 uvicorn>=0.29
 pyserial>=3.5
+python-multipart>=0.0.9   # form posts from SMS-forwarder apps
 piper-tts>=1.3

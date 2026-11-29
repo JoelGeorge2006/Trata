@@ -206,6 +206,8 @@ def victim_view(v: Dict[str, Any], now: float, base_lat: float, base_lon: float,
     crisis = v.get("crisis") or 0
     urgency = v.get("urgency") or 0
     return {
+        "key": f"r:{v['device_id']}",
+        "source": "radio",
         "device_id": v["device_id"],
         "dev_hex": dev_hex(v["device_id"]),
         "crisis": crisis,
@@ -232,7 +234,7 @@ def victim_view(v: Dict[str, Any], now: float, base_lat: float, base_lon: float,
 
 def sort_queue(views: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Critical first, then most recent (spec section 7)."""
-    return sorted(views, key=lambda x: (-x["urgency"], -x["last_seen"], x["device_id"]))
+    return sorted(views, key=lambda x: (bool(x.get("closed")), -x["urgency"], -x["last_seen"], x.get("key", "")))
 
 
 # --- speech ------------------------------------------------------------------
