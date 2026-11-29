@@ -7,16 +7,13 @@ on:
     paths: ["packet/**", ".github/workflows/packet.yml"]
 
 jobs:
-  vectors:
+  all-languages:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.9", "3.11"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.12"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,3 +24,16 @@ jobs:
         run: make -C packet test
       - name: C 32-bit (ESP32 word size)
         run: make -C packet test-c32
+
+  # macOS ships Python 3.9 and the library promises 3.9+. GitHub's Ubuntu runners no longer
+  # provide 3.9 via setup-python, so this leg runs in the official image.
+  python-3-9:
+    runs-on: ubuntu-latest
+    container: python:3.9-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vectors up to date + Python tests on 3.9
+        run: |
+          python packet/tools/make_vectors.py --check
+          python packet/tools/gen_c_vectors.py --check
+          python -m unittest discover -s packet/python/tests -v
