@@ -211,7 +211,11 @@ class Engine:
                 triggers.append("forced_beacon")
             if v["signs_of_life"] and not prev.get("signs_of_life"):
                 triggers.append("signs_of_life")
-            if int(v["urgency"] or 0) > int(prev.get("urgency") or 0):
+            first_sos = (pkt.type in (tp.PacketType.SOS, tp.PacketType.SOS_CONFIRMED)
+                         and not self.db.had_sos(pkt.device_id, res.packet_id))
+            if first_sos:
+                triggers.append("first_sos")  # known only from beacons so far: read the whole SOS out
+            elif int(v["urgency"] or 0) > int(prev.get("urgency") or 0):
                 triggers.append("urgency_up")
             if v["confirmed"] and not prev.get("confirmed"):
                 triggers.append("confirmed")

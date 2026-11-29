@@ -303,3 +303,18 @@ def test_profile_before_any_victim_packet(harness):
 def test_announcement_with_all_unknowns_is_safe():
     a = build_announcement({"device_id": 1, "last_type": 1}, ["new_victim"])
     assert a.en == "New SOS."
+
+
+def test_first_sos_after_beacons_reads_out_the_whole_sos(harness):
+    h = harness("no_fix")
+    by_dev = [(a.device_id, a.triggers, a.en) for a in h.spoken]
+    assert by_dev[0] == (DEMO, ["new_victim"], "New beacon. Victim four-A-two-F. Phone offline. Case beacon active.")
+    assert by_dev[2] == (DEMO, ["first_sos"],
+                         "New SOS from victim four-A-two-F. Building collapse. Three people, one injured, "
+                         "floor three. Diabetic, needs insulin. Critical.")
+    # a later SOS from the same device is not "first" any more
+    from dataclasses import replace
+    again = replace(tp.decode(VEC["demo_sos"]), seq=99)
+    n = len(h.spoken)
+    h.play([Step(9, tp.encode(again).hex().upper())])
+    assert len(h.spoken) == n  # nothing changed, nothing said

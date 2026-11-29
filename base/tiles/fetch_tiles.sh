@@ -3,8 +3,9 @@
 # The base itself never downloads anything at runtime.
 #
 # Source: a Protomaps daily OpenStreetMap build (vector tiles, ODbL, attribution
-# "© OpenStreetMap" is shown on the map). We extract only Bengaluru, zoom 10-15
-# (the dashboard over-zooms to 17), then convert PMTiles -> MBTiles.
+# "© OpenStreetMap" is shown on the map). We extract only Bengaluru, data zoom 8-15
+# (protomaps-leaflet draws display zoom z from data zoom z-1, so the dashboard's
+# zoom 10-17 needs data 9-15; 8 is margin), then convert PMTiles -> MBTiles.
 #
 # Needs: the `pmtiles` CLI (brew install pmtiles, or github.com/protomaps/go-pmtiles
 # releases) and the `pmtiles` Python package in .venv (pip install -r base/requirements-dev.txt).
@@ -26,7 +27,7 @@ command -v pmtiles >/dev/null || { echo "need the pmtiles CLI (brew install pmti
 
 echo "extracting Bengaluru from https://build.protomaps.com/$build.pmtiles ..."
 pmtiles extract "https://build.protomaps.com/$build.pmtiles" "$tmp/blr.pmtiles" \
-  --bbox="$bbox" --minzoom=10 --maxzoom=15
+  --bbox="$bbox" --minzoom=8 --maxzoom=15
 "$py" -I -c "import sys, pmtiles.convert as c; c.pmtiles_to_mbtiles(sys.argv[1], sys.argv[2])" \
   "$tmp/blr.pmtiles" "$tmp/blr.mbtiles"
 mv "$tmp/blr.mbtiles" "$out"

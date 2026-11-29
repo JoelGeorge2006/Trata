@@ -306,8 +306,11 @@ def build_announcement(v: Dict[str, Any], triggers: List[str]) -> Announcement:
     for lang in ("en", "hi"):
         hi = lang == "hi"
         parts: List[str] = []
-        if "new_victim" in triggers:
-            if v.get("last_type") == tp.PacketType.BEACON:
+        if "new_victim" in triggers or "first_sos" in triggers:
+            if "first_sos" in triggers:
+                parts.append(f"पीड़ित {dev_spoken(dev, 'hi')} से नया एस ओ एस" if hi
+                             else f"New SOS from victim {dev_spoken(dev)}")
+            elif v.get("last_type") == tp.PacketType.BEACON:
                 parts.append("नया बीकन" if hi else "New beacon")
                 parts.append((f"पीड़ित {dev_spoken(dev, 'hi')}" if hi else f"Victim {dev_spoken(dev)}"))
             else:
@@ -322,7 +325,7 @@ def build_announcement(v: Dict[str, Any], triggers: List[str]) -> Announcement:
             u = v.get("urgency") or 0
             if u in URGENCY_SPOKEN:
                 parts.append(URGENCY_SPOKEN[u][1 if hi else 0])
-            if v.get("last_type") == tp.PacketType.BEACON:
+            if v.get("last_type") == tp.PacketType.BEACON and "new_victim" in triggers:
                 if not v.get("phone_alive"):
                     parts += (["फ़ोन बंद", "केस बीकन सक्रिय"] if hi else ["Phone offline", "Case beacon active"])
                 else:

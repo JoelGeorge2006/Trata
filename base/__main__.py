@@ -44,6 +44,18 @@ def main(argv=None) -> int:
     if not args.port:
         ap.error("no serial port: pass --port or set TRATA_SERIAL")
 
+    # Fail fast (before touching the serial port, which would start a sim scenario) if the
+    # dashboard port is taken, e.g. by a base that is still running.
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((args.host, args.http))
+        except OSError as e:
+            log.error("cannot listen on %s:%d (%s). Is another base running? Stop it or use --http.",
+                      args.host, args.http, e)
+            return 2
+
     settings = Settings()
     if args.base_lat is not None:
         settings.base_lat = args.base_lat

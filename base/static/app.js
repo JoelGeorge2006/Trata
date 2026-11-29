@@ -24,7 +24,8 @@ const cards = new Map();       // device_id -> {el, refs}
 const pins = new Map();        // device_id -> marker
 const seenUpdate = new Map();  // device_id -> last_seen (for flash)
 let baseMarker = null;
-let firstFit = false;
+const fitted = new Set();   // device ids already included in an auto-fit
+let userMoved = false;
 
 const $ = (id) => document.getElementById(id);
 const t = (k) => UI[lang][k];
@@ -34,6 +35,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // ---- map -------------------------------------------------------------------
 const map = L.map("map", { minZoom: 10, maxZoom: 17, zoomControl: true }).setView([12.9716, 77.5946], 13);
 map.setMaxBounds([[12.70, 77.25], [13.30, 77.95]]);
+for (const ev of ["mousedown", "wheel", "touchstart"]) map.getContainer().addEventListener(ev, () => { userMoved = true; }, { passive: true });
 let tileLayer = null;
 function ensureTiles(available) {
   if (tileLayer || !available) return;
@@ -46,13 +48,15 @@ function ensureTiles(available) {
 map.attributionControl.setPrefix("Leaflet");
 
 function pinFor(v, idx) {
-  let { lat, lon } = v.location;
-  if (!v.location.known) {
-    // unknown locations sit at the base; fan them out a little so each stays clickable
-    const a = (idx * 2 * Math.PI) / 8, r = 0.0012 * (1 + Math.floor(idx / 8));
-    lat += r * Math.sin(a); lon += r * Math.cos(a);
-  }
-  return [lat, lon];
+  const { lat, lon } = v.location;
+  if (v.location.known) return [lat, lon];
+  // Unknown locations sit at the base. Fan them out on a small pixel ring around the
+  // base marker so each one stays visible and clickable at any zoom.
+  const a = -Math.PI / 2 + (idx * 2 * Math.PI) / 8, r = 22 + 14 * Math.floor(idx / 8);
+  const z = map.getZoom();
+  const p = map.project([lat, lon], z).add([r * Math.cos(a), r * Math.sin(a)]);
+  const ll = map.unproject(p, z);
+  return [ll.lat, ll.lng];
 }
 
 function renderMap(victims) {
@@ -84,11 +88,13 @@ function renderMap(victims) {
     m.bindTooltip(label, { direction: "top", offset: [0, -8] });
   }
   for (const [id, m] of pins) if (!keep.has(id)) { map.removeLayer(m); pins.delete(id); }
-  if (!firstFit && victims.length) {
-    firstFit = true;
-    const known = victims.filter((v) => v.location.known);
-    if (known.length === 1) map.setView([known[0].location.lat, known[0].location.lon], 15);
-    else if (known.length > 1) map.fitBounds(known.map((v) => [v.location.lat, v.location.lon]), { padding: [40, 40], maxZoom: 15 });
+  // Follow new victims until the operator moves the map by hand.
+  const newcomer = victims.some((v) => !fitted.has(v.device_id));
+  victims.forEach((v) => fitted.add(v.device_id));
+  if (newcomer && !userMoved) {
+    const known = victims.filter((v) => v.location.known).map((v) => [v.location.lat, v.location.lon]);
+    if (known.length === 1) map.setView(known[0], 15);
+    else if (known.length > 1) map.fitBounds(known, { padding: [40, 40], maxZoom: 15 });
   }
 }
 
@@ -275,3 +281,4 @@ function connect() {
 }
 connect();
 setInterval(renderQueue, 1000);  // ticking "last heard" between server pushes
+map.on("zoomend", () => { if (state) renderMap(state.victims); });  // keep unknown-location pins on their ring

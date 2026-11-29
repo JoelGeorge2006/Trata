@@ -5,7 +5,7 @@ import os
 import sqlite3
 import threading
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 
 DEFAULT_DB = Path(os.environ.get("TRATA_DB", Path(__file__).resolve().parent / "trata.db"))
 
@@ -101,6 +101,14 @@ class Database:
                 (device_id, type_, seq, now - window_s)).fetchone()
             return r is not None
 
+    def had_sos(self, device_id: int, before_id: int) -> bool:
+        """True if an accepted SOS or SOS_CONFIRMED from this device was stored before ``before_id``."""
+        with self.lock:
+            r = self.conn.execute(
+                "SELECT 1 FROM packets WHERE device_id=? AND type IN (1, 5) AND crc_ok=1 AND version=1 "
+                "AND dup=0 AND id<? LIMIT 1", (device_id, before_id)).fetchone()
+            return r is not None
+
     def packets(self, limit: int = 1000) -> List[sqlite3.Row]:
         with self.lock:
             return self.conn.execute("SELECT * FROM packets ORDER BY id LIMIT ?", (limit,)).fetchall()
@@ -152,7 +160,3 @@ class Database:
         with self.lock:
             self.conn.executescript("DELETE FROM packets; DELETE FROM victims; DELETE FROM acks; "
                                     "DELETE FROM sqlite_sequence;")
-
-    def executemany(self, sql: str, rows: Iterable[Iterable[Any]]) -> None:
-        with self.lock:
-            self.conn.executemany(sql, rows)
