@@ -1,0 +1,1315 @@
+{
+  "spec": "Trata packet v1 (.plans/trata-v1-spec.md section 2)",
+  "generated_by": "packet/tools/make_vectors.py",
+  "conventions": {
+    "hex": "uppercase, 32 chars for a valid packet",
+    "type": "name string; codes: SOS=1, BEACON=2, ACK=3, PROFILE=4, SOS_CONFIRMED=5, CANCEL=6",
+    "null": "lat_e7/lon_e7 null = no fix; headcount/injured/floor null = unknown; eta_min null = unknown",
+    "errors": "LENGTH, CRC, VERSION, TYPE, FIELD; checked in that order"
+  },
+  "crc_check": {
+    "input_ascii": "123456789",
+    "crc": "F4"
+  },
+  "valid": [
+    {
+      "name": "demo_sos",
+      "hex": "114A2F0707BB4F202E3FFF101E311C6E",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "demo_sos_confirmed",
+      "hex": "154A2F0807BB4F202E3FFF101E311CC6",
+      "packet": {
+        "type": "SOS_CONFIRMED",
+        "device_id": 18991,
+        "seq": 8,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "demo_profile",
+      "hex": "144A2F0A73000300000000000000003E",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 10,
+        "blood_group": 7,
+        "age_band": 3,
+        "med_flags": 3,
+        "allergen": 0
+      }
+    },
+    {
+      "name": "demo_beacon_dead_life",
+      "hex": "124A2F0907BB4F202E3FFF101D311C24",
+      "packet": {
+        "type": "BEACON",
+        "device_id": 18991,
+        "seq": 9,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": false,
+        "signs_of_life": true,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "beacon_no_fix_no_sos",
+      "hex": "124A2F007FFFFFFF7FFFFFFF00FF80F4",
+      "packet": {
+        "type": "BEACON",
+        "device_id": 18991,
+        "seq": 0,
+        "lat_e7": null,
+        "lon_e7": null,
+        "crisis": 0,
+        "urgency": 0,
+        "phone_alive": false,
+        "signs_of_life": false,
+        "headcount": null,
+        "injured": null,
+        "floor": null,
+        "med_insulin": false,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_southern_basement",
+      "hex": "110001FFEBC778980AFB4B682AE0F343",
+      "packet": {
+        "type": "SOS",
+        "device_id": 1,
+        "seq": 255,
+        "lat_e7": -339249000,
+        "lon_e7": 184241000,
+        "crisis": 2,
+        "urgency": 2,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 0,
+        "floor": -2,
+        "med_insulin": false,
+        "med_cannot_walk": true,
+        "med_severe_allergy": true
+      }
+    },
+    {
+      "name": "ack_received",
+      "hex": "134A2F0801FF0005000000000000008A",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 8,
+        "ack_level": 1,
+        "eta_min": null,
+        "instruction": 0,
+        "acked_type": 5
+      }
+    },
+    {
+      "name": "ack_rescue",
+      "hex": "134A2F09020F0102000000000000008D",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 9,
+        "ack_level": 2,
+        "eta_min": 15,
+        "instruction": 1,
+        "acked_type": 2
+      }
+    },
+    {
+      "name": "cancel_type6",
+      "hex": "164A2F0B07BB4F202E3FFF101E311CF9",
+      "packet": {
+        "type": "CANCEL",
+        "device_id": 18991,
+        "seq": 11,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_crisis_reserved_12",
+      "hex": "114A2F0C07BB4F202E3FFF10CE311C40",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 12,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 12,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_max_values",
+      "hex": "11FFFEFFCA5B17006B49D200FFEE7F86",
+      "packet": {
+        "type": "SOS",
+        "device_id": 65534,
+        "seq": 255,
+        "lat_e7": -900000000,
+        "lon_e7": 1800000000,
+        "crisis": 15,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": true,
+        "headcount": 14,
+        "injured": 14,
+        "floor": 15,
+        "med_insulin": true,
+        "med_cannot_walk": true,
+        "med_severe_allergy": true
+      }
+    },
+    {
+      "name": "sos_zero_counts_floor_min",
+      "hex": "114A2F0107BB4F202E3FFF10160088FF",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 1,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 1,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 0,
+        "injured": 0,
+        "floor": -15,
+        "med_insulin": false,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_ground_floor",
+      "hex": "114A2F0207BB4F202E3FFF101E310408",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 2,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 0,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_unstamped_from_phone",
+      "hex": "1100000007BB4F202E3FFF101E311C42",
+      "packet": {
+        "type": "SOS",
+        "device_id": 0,
+        "seq": 0,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "sos_lat_lon_zero",
+      "hex": "114A2F0300000000000000001E311CBD",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 3,
+        "lat_e7": 0,
+        "lon_e7": 0,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "profile_all_flags",
+      "hex": "144A2F00840FFFFF0000000000000050",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 0,
+        "blood_group": 8,
+        "age_band": 4,
+        "med_flags": 4095,
+        "allergen": 255
+      }
+    },
+    {
+      "name": "profile_unknown",
+      "hex": "144A2F0100000000000000000000005E",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 1,
+        "blood_group": 0,
+        "age_band": 0,
+        "med_flags": 0,
+        "allergen": 0
+      }
+    },
+    {
+      "name": "ack_rescue_eta_zero",
+      "hex": "134A2FC8020008010000000000000064",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 200,
+        "ack_level": 2,
+        "eta_min": 0,
+        "instruction": 8,
+        "acked_type": 1
+      }
+    },
+    {
+      "name": "ack_eta_254",
+      "hex": "134A2F0102FE0004000000000000006B",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 1,
+        "ack_level": 2,
+        "eta_min": 254,
+        "instruction": 0,
+        "acked_type": 4
+      }
+    }
+  ],
+  "decode_only": [
+    {
+      "name": "profile_reserved_bytes_ignored",
+      "note": "reserved bytes 8-14 are non-zero; receivers must ignore them",
+      "hex": "144A2F0A73000300AAAAAAAAAAAAAACB",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 10,
+        "blood_group": 7,
+        "age_band": 3,
+        "med_flags": 3,
+        "allergen": 0
+      },
+      "location_valid": null
+    },
+    {
+      "name": "ack_reserved_bytes_ignored",
+      "hex": "134A2F09020F01020102030405060755",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 9,
+        "ack_level": 2,
+        "eta_min": 15,
+        "instruction": 1,
+        "acked_type": 2
+      },
+      "location_valid": null
+    },
+    {
+      "name": "victim_lat_out_of_range_kept",
+      "note": "out-of-range non-sentinel coordinate: packet accepted, location_valid=false, raw value kept",
+      "hex": "114A2F07389FD9802E3FFF101E311C20",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 950000000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "location_valid": false
+    },
+    {
+      "name": "victim_lon_out_of_range_kept",
+      "hex": "114A2F0707BB4F2094B62DFF1E311C50",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": -1800000001,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "location_valid": false
+    },
+    {
+      "name": "victim_half_sentinel_is_no_fix",
+      "note": "if either coordinate is 0x7FFFFFFF both are treated as no fix",
+      "hex": "114A2F077FFFFFFF2E3FFF101E311CB5",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": null,
+        "lon_e7": null,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "location_valid": false
+    },
+    {
+      "name": "victim_demo_location_valid",
+      "hex": "114A2F0707BB4F202E3FFF101E311C6E",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "location_valid": true
+    },
+    {
+      "name": "victim_no_fix_location_invalid",
+      "hex": "124A2F007FFFFFFF7FFFFFFF00FF80F4",
+      "packet": {
+        "type": "BEACON",
+        "device_id": 18991,
+        "seq": 0,
+        "lat_e7": null,
+        "lon_e7": null,
+        "crisis": 0,
+        "urgency": 0,
+        "phone_alive": false,
+        "signs_of_life": false,
+        "headcount": null,
+        "injured": null,
+        "floor": null,
+        "med_insulin": false,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "location_valid": false
+    }
+  ],
+  "decode_invalid": [
+    {
+      "name": "length_0",
+      "hex": "",
+      "error": "LENGTH"
+    },
+    {
+      "name": "length_15",
+      "hex": "114A2F0707BB4F202E3FFF101E311C",
+      "error": "LENGTH"
+    },
+    {
+      "name": "length_17",
+      "hex": "114A2F0707BB4F202E3FFF101E311C6E00",
+      "error": "LENGTH"
+    },
+    {
+      "name": "crc_bit_flip_byte13",
+      "hex": "114A2F0707BB4F202E3FFF101E301C6E",
+      "error": "CRC"
+    },
+    {
+      "name": "crc_bit_flip_byte15",
+      "hex": "114A2F0707BB4F202E3FFF101E311CEE",
+      "error": "CRC"
+    },
+    {
+      "name": "crc_checked_before_version",
+      "note": "bad CRC AND bad version must report CRC",
+      "hex": "214A2F0707BB4F202E3FFF101E311CCC",
+      "error": "CRC"
+    },
+    {
+      "name": "version_2",
+      "hex": "214A2F0707BB4F202E3FFF101E311CCD",
+      "error": "VERSION"
+    },
+    {
+      "name": "version_0",
+      "hex": "014A2F0707BB4F202E3FFF101E311C0F",
+      "error": "VERSION"
+    },
+    {
+      "name": "version_checked_before_type",
+      "hex": "204A2F0707BB4F202E3FFF101E311C78",
+      "error": "VERSION"
+    },
+    {
+      "name": "type_0",
+      "hex": "104A2F0707BB4F202E3FFF101E311CDB",
+      "error": "TYPE"
+    },
+    {
+      "name": "type_7",
+      "hex": "174A2F0707BB4F202E3FFF101E311CD9",
+      "error": "TYPE"
+    },
+    {
+      "name": "type_15",
+      "hex": "1F4A2F0707BB4F202E3FFF101E311C6A",
+      "error": "TYPE"
+    },
+    {
+      "name": "ack_level_0",
+      "hex": "134A2F09000F010200000000000000B3",
+      "error": "FIELD"
+    },
+    {
+      "name": "ack_level_3",
+      "hex": "134A2F09030F01020000000000000092",
+      "error": "FIELD"
+    },
+    {
+      "name": "profile_body_as_ack_level_115",
+      "note": "a PROFILE body relabelled as ACK has byte4=0x73 which is not a valid ack level",
+      "hex": "134A2F0A73000300000000000000003C",
+      "error": "FIELD"
+    }
+  ],
+  "encode_normalize": [
+    {
+      "name": "headcount_20_clamps_to_14",
+      "note": "counts above 14 clamp to 14",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 20,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101EE11CD4",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "injured_99_clamps_to_14",
+      "note": "counts above 14 clamp to 14",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 99,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101EEE1C17",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 14,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "headcount_15_clamps_to_14",
+      "note": "15 is a number at the API, never 'unknown'; it clamps to 14",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 15,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101EE11CD4",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "injured_exceeds_headcount_raises_headcount",
+      "note": "if both known and injured > headcount, headcount = injured",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 5,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101E551CCF",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 5,
+        "injured": 5,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "injured_known_headcount_unknown_unchanged",
+      "note": "the raise rule needs both values known",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": null,
+        "injured": 2,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101EF21CBC",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": null,
+        "injured": 2,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "clamp_then_raise",
+      "note": "clamp first, then raise",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 40,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101EEE1C17",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 14,
+        "injured": 14,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "floor_30_clamps_to_15",
+      "note": "floor clamps to [-15, 15]",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 30,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101E317C49",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 15,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "floor_minus_30_clamps_to_minus_15",
+      "note": "floor clamps to [-15, 15]",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": -30,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101E318C97",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": -15,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "floor_minus_16_clamps_to_minus_15",
+      "note": "-16 is a number at the API, never 'unknown'; it clamps to -15",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": -16,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F0707BB4F202E3FFF101E318C97",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": -15,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "lat_none_lon_given_both_sentinel",
+      "note": "if either coordinate is missing both are sent as the sentinel",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": null,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F077FFFFFFF7FFFFFFF1E311CD0",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": null,
+        "lon_e7": null,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    },
+    {
+      "name": "lon_none_lat_given_both_sentinel",
+      "note": "if either coordinate is missing both are sent as the sentinel",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": null,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "hex": "114A2F077FFFFFFF7FFFFFFF1E311CD0",
+      "normalized": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": null,
+        "lon_e7": null,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      }
+    }
+  ],
+  "encode_invalid": [
+    {
+      "name": "crisis_16",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 16,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "urgency_4",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 4,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "lat_out_of_range",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 900000001,
+        "lon_e7": 775946000,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "lon_out_of_range",
+      "packet": {
+        "type": "SOS",
+        "device_id": 18991,
+        "seq": 7,
+        "lat_e7": 129716000,
+        "lon_e7": -1800000001,
+        "crisis": 1,
+        "urgency": 3,
+        "phone_alive": true,
+        "signs_of_life": false,
+        "headcount": 3,
+        "injured": 1,
+        "floor": 3,
+        "med_insulin": true,
+        "med_cannot_walk": false,
+        "med_severe_allergy": false
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "ack_level_0",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 8,
+        "ack_level": 0,
+        "eta_min": null,
+        "instruction": 0,
+        "acked_type": 5
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "ack_level_3",
+      "packet": {
+        "type": "ACK",
+        "device_id": 18991,
+        "seq": 8,
+        "ack_level": 3,
+        "eta_min": null,
+        "instruction": 0,
+        "acked_type": 5
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "blood_group_16",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 10,
+        "blood_group": 16,
+        "age_band": 3,
+        "med_flags": 3,
+        "allergen": 0
+      },
+      "error": "FIELD"
+    },
+    {
+      "name": "age_band_16",
+      "packet": {
+        "type": "PROFILE",
+        "device_id": 18991,
+        "seq": 10,
+        "blood_group": 7,
+        "age_band": 16,
+        "med_flags": 3,
+        "allergen": 0
+      },
+      "error": "FIELD"
+    }
+  ],
+  "stamp": [
+    {
+      "name": "stamp_phone_sos",
+      "input_hex": "1100000007BB4F202E3FFF101E311C42",
+      "device_id": 18991,
+      "seq": 7,
+      "hex": "114A2F0707BB4F202E3FFF101E311C6E",
+      "error": null
+    },
+    {
+      "name": "stamp_phone_profile",
+      "input_hex": "140000007300030000000000000000DA",
+      "device_id": 18991,
+      "seq": 10,
+      "hex": "144A2F0A73000300000000000000003E",
+      "error": null
+    },
+    {
+      "name": "stamp_restamp_overwrites",
+      "input_hex": "114A2F0707BB4F202E3FFF101E311C6E",
+      "device_id": 258,
+      "seq": 3,
+      "hex": "1101020307BB4F202E3FFF101E311C6F",
+      "error": null
+    },
+    {
+      "name": "stamp_rejects_bad_crc",
+      "input_hex": "1100000007BB4F202E3FFF101E301C42",
+      "device_id": 18991,
+      "seq": 7,
+      "hex": null,
+      "error": "CRC"
+    },
+    {
+      "name": "stamp_rejects_bad_version",
+      "input_hex": "214A2F0707BB4F202E3FFF101E311CCD",
+      "device_id": 18991,
+      "seq": 7,
+      "hex": null,
+      "error": "VERSION"
+    },
+    {
+      "name": "stamp_rejects_bad_type",
+      "input_hex": "174A2F0707BB4F202E3FFF101E311CD9",
+      "device_id": 18991,
+      "seq": 7,
+      "hex": null,
+      "error": "TYPE"
+    },
+    {
+      "name": "stamp_rejects_length",
+      "input_hex": "114A2F0707BB4F202E3FFF101E311C",
+      "device_id": 18991,
+      "seq": 7,
+      "hex": null,
+      "error": "LENGTH"
+    }
+  ],
+  "seq_is_newer": [
+    [
+      8,
+      7,
+      true
+    ],
+    [
+      7,
+      8,
+      false
+    ],
+    [
+      0,
+      255,
+      true
+    ],
+    [
+      255,
+      0,
+      false
+    ],
+    [
+      5,
+      5,
+      false
+    ],
+    [
+      127,
+      0,
+      true
+    ],
+    [
+      128,
+      0,
+      false
+    ],
+    [
+      200,
+      100,
+      true
+    ],
+    [
+      100,
+      200,
+      false
+    ],
+    [
+      71,
+      200,
+      true
+    ],
+    [
+      72,
+      200,
+      false
+    ]
+  ],
+  "med_bits_from_profile": [
+    [
+      0,
+      false,
+      false,
+      false
+    ],
+    [
+      1,
+      true,
+      false,
+      false
+    ],
+    [
+      2,
+      true,
+      false,
+      false
+    ],
+    [
+      3,
+      true,
+      false,
+      false
+    ],
+    [
+      4,
+      false,
+      true,
+      false
+    ],
+    [
+      8,
+      false,
+      false,
+      true
+    ],
+    [
+      4080,
+      false,
+      false,
+      false
+    ],
+    [
+      65535,
+      true,
+      true,
+      true
+    ]
+  ]
+}
