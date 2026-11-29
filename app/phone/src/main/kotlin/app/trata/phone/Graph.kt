@@ -5,6 +5,11 @@ import android.util.Log
 import app.trata.core.alert.AlertSender
 import app.trata.core.alert.Language
 import app.trata.core.alert.LogSender
+import app.trata.core.ble.CaseStatus
+import app.trata.phone.ble.BleSender
+import app.trata.phone.ble.CaseLink
+import app.trata.phone.ble.CaseScanner
+import app.trata.phone.ble.RoutingSender
 import app.trata.core.flow.FlowState
 import app.trata.core.flow.Latency
 import app.trata.phone.audio.Engines
@@ -47,11 +52,24 @@ class Graph(context: Context) {
     val sentLog = File(app.getExternalFilesDir(null), "sent.log")
     val latencyCsv = File(app.getExternalFilesDir(null), "latency.csv")
 
-    /** Phase 1 transport: Logcat + sent.log (adb pull). BLE replaces it after M4. */
-    val sender: AlertSender = LogSender { line ->
+    /** Latest STATUS from the case (spec §4), for the mirror. Set by the service. */
+    val caseStatus = MutableStateFlow<CaseStatus?>(null)
+
+    /** Status handler installed by the armed service (voice feedback + case-button trigger). */
+    @Volatile var onCaseStatus: (CaseStatus, Boolean) -> Unit = { s, _ -> caseStatus.value = s }
+
+    val link = CaseLink(app, scope) { s, notify -> onCaseStatus(s, notify) }
+    val scanner = CaseScanner(app)
+    @Volatile private var casePaired = false
+
+    private val logSender: AlertSender = LogSender { line ->
         Log.i("Trata/Send", line)
         runCatching { sentLog.appendText("$stamp $line\n") }
     }
+    private val bleSender = BleSender(link)
+
+    /** Every send is logged (sent.log); with a paired case it also goes over BLE and that result is returned. */
+    val sender: AlertSender = RoutingSender(logSender) { if (casePaired) bleSender else null }
 
     fun recordLatency(l: Latency, s: FlowState) {
         runCatching {
@@ -63,7 +81,10 @@ class Graph(context: Context) {
 
     init {
         scope.launch {
-            settings.flow.collect { s -> s.language?.let { language = it } }
+            settings.flow.collect { s ->
+                s.language?.let { language = it }
+                casePaired = s.caseMac != null
+            }
         }
     }
 

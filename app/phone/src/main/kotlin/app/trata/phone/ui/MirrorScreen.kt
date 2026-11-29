@@ -93,6 +93,14 @@ fun MirrorScreen() {
             }
             s.note?.let { Text(it, color = Palette.amber, fontSize = 14.sp) }
             Spacer(Modifier.height(8.dp))
+            val link by g.link.state.collectAsStateWithLifecycle()
+            val cs by g.caseStatus.collectAsStateWithLifecycle()
+            Text(
+                "Case: $link" + (cs?.let { c ->
+                    " · ${c.state ?: c.stateCode}" + (c.etaMin?.let { " · ETA $it min" } ?: "") + " · battery ${c.batteryPct}%"
+                } ?: ""),
+                color = if (link == app.trata.phone.ble.LinkState.READY) Palette.green else Palette.dim, fontSize = 15.sp,
+            )
             Text((if (armed) "Armed · " else "Not armed · ") + engine, color = Palette.dim, fontSize = 13.sp)
             Spacer(Modifier.height(24.dp))
             val busy = s.status !in setOf(Status.IDLE, Status.CONFIRMED, Status.SENT, Status.RECEIVED, Status.RESCUE_COMING, Status.FAILED)

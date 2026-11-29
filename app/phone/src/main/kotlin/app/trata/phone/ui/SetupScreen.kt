@@ -112,6 +112,8 @@ fun SetupScreen(activity: Activity) {
             fix?.let { "%.5f, %.5f · %s".format(it.lat, it.lon, if (it.manual) "MANUAL" else "GPS ${ageText(it.timeMs)}") }
                 ?: "Open near a window to get a GPS fix",
         )
+        val bt = remember(tick) { Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT) }
+        Check("Bluetooth permission (case link)", bt)
         Check("Armed", armed, engine)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
@@ -119,6 +121,7 @@ fun SetupScreen(activity: Activity) {
                     add(Manifest.permission.RECORD_AUDIO); add(Manifest.permission.ACCESS_FINE_LOCATION)
                     add(Manifest.permission.ACCESS_COARSE_LOCATION)
                     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                    if (Build.VERSION.SDK_INT >= 31) { add(Manifest.permission.BLUETOOTH_SCAN); add(Manifest.permission.BLUETOOTH_CONNECT) }
                 }.toTypedArray())
             }) { Text("Grant permissions") }
             OutlinedButton(onClick = {
@@ -139,7 +142,10 @@ fun SetupScreen(activity: Activity) {
         Header("3 · Voice medical profile")
         ProfileSection(lang, settings.profile)
 
-        Header("4 · Manual location (only if GPS never got a fix)")
+        Header("4 · Case (BLE)")
+        CaseSection(settings)
+
+        Header("5 · Manual location (only if GPS never got a fix)")
         ManualLocation()
         Spacer(Modifier.height(48.dp))
     }
@@ -202,12 +208,67 @@ private fun ProfileSection(lang: Language, saved: MedicalProfile?) {
         scope.launch {
             g.settings.update { it.copy(profile = draft) }
             status = "Saved."
+            // Spec §5.7: the profile is written to the case as a PROFILE packet (cached there, not radioed at setup).
+            if (g.settings.get().caseMac != null) {
+                val r = g.sender.send(app.trata.core.alert.TrataAlert(), app.trata.core.alert.SendKind.PROFILE, draft)
+                status = "Saved. Case: " + if (r is app.trata.core.alert.SendResult.Accepted) "profile written ✓" else "not reachable, will retry on reconnect"
+            }
             // Spoken confirmation (spec §5.7). BLE: also write the PROFILE packet to the case.
             runCatching { g.tts.speakText(PhraseBook.profileText(lang, draft), lang) }
                 .onFailure { status = "Saved (no offline voice to read it back: ${it.message})" }
         }
     }) { Text("Save profile") }
     saved?.let { Text("Stored: ${it.flags.joinToString { f -> f.name }} ${it.bloodGroup?.label ?: ""}", color = Palette.dim) }
+}
+
+@Composable
+private fun CaseSection(settings: TrataSettings) {
+    val g = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    val link by g.link.state.collectAsStateWithLifecycle()
+    val found by g.scanner.found.collectAsStateWithLifecycle()
+    val scanning by g.scanner.scanning.collectAsStateWithLifecycle()
+    val cs by g.caseStatus.collectAsStateWithLifecycle()
+    var msg by remember { mutableStateOf("") }
+    Check(
+        "Case ${settings.caseName ?: "(none paired)"}", link == app.trata.phone.ble.LinkState.READY,
+        "Link: $link" + (cs?.let { " · state ${it.state} · battery ${it.batteryPct}%" } ?: ""),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !scanning, onClick = { scope.launch { g.scanner.scan()?.let { msg = it } } }) {
+            Text(if (scanning) "Scanning…" else "Scan for TRATA case")
+        }
+        if (settings.caseMac != null) OutlinedButton(onClick = {
+            scope.launch { g.link.stop(); g.settings.update { it.copy(caseMac = null, caseName = null) }; msg = "Case forgotten." }
+        }) { Text("Forget case") }
+    }
+    for (f in found) {
+        Row(
+            Modifier.fillMaxWidth().background(Palette.card, RoundedCornerShape(10.dp)).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("${f.name}  ${f.rssi} dBm", color = Palette.text, modifier = Modifier.weight(1f))
+            Button(onClick = {
+                scope.launch {
+                    g.scanner.bond(f.address)
+                    g.settings.update { it.copy(caseMac = f.address, caseName = f.name) }
+                    g.link.start(f.address)
+                    msg = "Connecting to ${f.name}…"
+                    if (g.link.awaitReady(15_000)) {
+                        // Setup happens at ground level: the case stores the pressure reference (spec §4 / §5.7).
+                        g.link.control(app.trata.core.ble.CaseGatt.OP_SET_BARO_REF)
+                        g.settings.get().profile?.let { p ->
+                            g.sender.send(app.trata.core.alert.TrataAlert(), app.trata.core.alert.SendKind.PROFILE, p)
+                        }
+                        msg = "Paired with ${f.name}. Ground-level reference set" + if (g.settings.get().profile != null) ", profile written." else "."
+                    } else {
+                        msg = "Saved ${f.name}, but it did not connect yet. It keeps retrying while armed."
+                    }
+                }
+            }) { Text("Pair") }
+        }
+    }
+    if (msg.isNotEmpty()) Text(msg, color = Palette.text)
 }
 
 @Composable

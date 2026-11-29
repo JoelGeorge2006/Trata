@@ -32,6 +32,9 @@ data class Settings(
     val lastFix: Fix? = null,
     /** Golden-clip and debug toggles live here too, so they survive restarts. */
     val armed: Boolean = false,
+    /** The paired case (spec §4: one phone per case, MAC stored at setup). */
+    val caseMac: String? = null,
+    val caseName: String? = null,
 )
 
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

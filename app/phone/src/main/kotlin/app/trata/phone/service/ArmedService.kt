@@ -18,7 +18,12 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.trata.core.ble.CaseEvent
+import app.trata.core.ble.CaseFeedback
+import app.trata.core.ble.CaseStatus
 import app.trata.core.flow.AlertContext
+import app.trata.core.flow.Status
+import app.trata.core.readback.Utterance
 import app.trata.core.flow.Clock
 import app.trata.core.flow.LocationSnapshot
 import app.trata.core.flow.SosFlow
@@ -44,6 +49,8 @@ class ArmedService : Service() {
     private var sosJob: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
     private val powerPresses = PowerPressDetector { trigger(golden = false, source = "power x3") }
+    private val feedback = CaseFeedback()
+    private val speechQueue = java.util.concurrent.ConcurrentLinkedQueue<Utterance>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,6 +72,8 @@ class ArmedService : Service() {
         scope.launch { g.settings.update { it.copy(armed = true) } }
         g.loadEngines()
         g.location.start()
+        g.onCaseStatus = ::onCaseStatus
+        scope.launch { g.settings.get().caseMac?.let { g.link.start(it) } }
         if (screenReceiver == null) {
             screenReceiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) = powerPresses.onScreenEvent(System.currentTimeMillis())
@@ -84,12 +93,43 @@ class ArmedService : Service() {
         stopSelf()
     }
 
+    /**
+     * STATUS from the case: mirror state, §5.8 voice feedback, and the case-button trigger (primary on stage).
+     * Feedback speech waits until the conversation ends, so it never talks over the yes/no listening window.
+     */
+    private fun onCaseStatus(s: CaseStatus, notify: Boolean) {
+        val g = graph
+        g.caseStatus.value = s
+        if (notify && s.event == CaseEvent.BUTTON_SHORT) trigger(golden = false, source = "case button")
+        val say = feedback.onStatus(s) ?: return
+        val fs = g.flow.value
+        when (s.state) {
+            app.trata.core.ble.CaseState.DELIVERED -> g.flow.value = fs.copy(status = if (fs.status in DONE) Status.RECEIVED else fs.status)
+            app.trata.core.ble.CaseState.RESCUE_ACK -> g.flow.value = fs.copy(status = if (fs.status in DONE) Status.RESCUE_COMING else fs.status)
+            app.trata.core.ble.CaseState.BEACONING -> g.flow.value = fs.copy(status = if (fs.status in DONE) Status.FAILED else fs.status)
+            else -> Unit
+        }
+        speechQueue.add(say)
+        if (sosJob?.isActive != true) drainSpeech()
+    }
+
+    private fun drainSpeech() {
+        scope.launch {
+            while (true) {
+                val u = speechQueue.poll() ?: break
+                runCatching { graph.tts.say(u) }
+            }
+        }
+    }
+
     /** One SOS at a time. A trigger while a conversation is running is ignored (it is already doing the job). */
     private fun trigger(golden: Boolean, source: String) {
         if (!graph.armed.value) arm()
         if (sosJob?.isActive == true) { Log.i(TAG, "SOS already running; ignoring $source"); return }
         Log.i(TAG, "SOS trigger: $source")
         val g = graph
+        feedback.newSos()
+        g.caseStatus.value = null
         sosJob = scope.launch {
             val wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "trata:sos").apply { acquire(3 * 60_000L) }
@@ -111,6 +151,17 @@ class ArmedService : Service() {
                 if (golden && goldenFile.isFile) flow.run(firstEars = WavEars(g.engines, goldenFile)) else flow.run()
             } finally {
                 if (wake.isHeld) wake.release()
+                // Apply any case status that arrived during the conversation, then speak queued feedback.
+                g.caseStatus.value?.let { cs ->
+                    val fs = g.flow.value
+                    val st = when (cs.state) {
+                        app.trata.core.ble.CaseState.DELIVERED -> Status.RECEIVED
+                        app.trata.core.ble.CaseState.RESCUE_ACK -> Status.RESCUE_COMING
+                        else -> null
+                    }
+                    if (st != null && fs.status in DONE) g.flow.value = fs.copy(status = st)
+                }
+                drainSpeech()
             }
         }
     }
@@ -136,6 +187,7 @@ class ArmedService : Service() {
         if (Build.VERSION.SDK_INT >= 30) {
             if (granted(android.Manifest.permission.RECORD_AUDIO)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             if (granted(android.Manifest.permission.ACCESS_FINE_LOCATION)) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (graph.link.hasPermission()) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, types)
@@ -149,6 +201,7 @@ class ArmedService : Service() {
     override fun onDestroy() {
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         graph.location.stop()
+        graph.link.stop()
         graph.armed.value = false
         scope.cancel()
         super.onDestroy()
@@ -160,6 +213,7 @@ class ArmedService : Service() {
         const val ACTION_GOLDEN = "app.trata.GOLDEN"
         const val ACTION_DISARM = "app.trata.DISARM"
         private const val CHANNEL = "armed"
+        private val DONE = setOf(Status.SENT, Status.CONFIRMED, Status.RECEIVED, Status.RESCUE_COMING, Status.FAILED)
         private const val NOTIFICATION_ID = 7
         private const val TAG = "Trata/Service"
 
