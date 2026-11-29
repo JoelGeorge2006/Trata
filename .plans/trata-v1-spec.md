@@ -651,7 +651,7 @@ Every fallback is rehearsed at least 3×.
 |---|---|---|
 | 1. Packet + protocol (build first) | Claude Opus 5.5 | Effort: high |
 | 2. Phone app (Android) | Gemini 4 Carbon | Thinking: highest |
-| 3. Case firmware (ESP32 + LoRa) | Claude Opus 5.5 | Effort: high |
+| 3. Case firmware (ESP32 + LoRa) | Gemini 4 Hydrogen | Thinking: high |
 | 4. Base station (dashboard + serial, incl. sim) | Gemini 4 Hydrogen | Thinking: high |
 | Cross-review of Claude's code, before every merge | Gemini 4 Hydrogen | Medium |
 | Cross-review of Gemini's code, before every merge | Claude Sonnet 5.5 | Medium |
@@ -695,7 +695,7 @@ The merge order is **packet → sim+base → app → firmware → full airplane-
 
 Merge after CP3.
 
-### 11.4 firmware (Claude Opus 5.5, high effort + human at the bench): T+3 → T+24
+### 11.4 firmware (Gemini 4 Hydrogen, high thinking + human at the bench): T+3 → T+24
 
 | Window | Work |
 |---|---|
