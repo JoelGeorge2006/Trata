@@ -39,7 +39,7 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 | D15 | Phone dead (demo) | A 2 s long-press on the case button forces beacon mode with `phone_alive=0` and ignores BLE. On stage, the presenter also force-stops the app. |
 | D16 | ASR | AI4Bharat IndicConformer through sherpa-onnx, one model per language (offline CTC, **not streaming**). |
 | D17 | Language | Chosen once at profile setup and used for ASR, extraction and read-back. |
-| D18 | Phone TTS | **Stage:** pre-recorded WAV clips concatenated from a fixed vocabulary. **Build order:** Android offline TTS first, behind a `Speaker` interface; clips recorded by T+16 and swapped in for the demo; TTS remains the fallback for any missing clip (amended 2026-11-29). |
+| D18 | Phone TTS | **Current:** Android offline TTS (hi-IN / ta-IN) behind a `Speaker` interface; **this is the demo read-back until further notice**. Recording Session B (pre-recorded clips) is **deferred** (2026-11-29). Only Session A (test sentences, yes/no, golden clip) is being recorded. If Session B happens later, a clip player replaces TTS phrase by phrase, and TTS remains the fallback. |
 | D19 | Confirmation | Send first, correct after. "Haan" sends SOS_CONFIRMED. "Nahin" re-asks and re-sends. 5 s of silence keeps what was sent. **No follow-up questions** for missing fields (amended 2026-11-29: timeout 8 s → 5 s). |
 | D20 | Confirmed flag | Type code 5 `SOS_CONFIRMED`, same body as SOS. |
 | D21 | Headcount | Explicit number if spoken, else 1 (speaker) + distinct family mentions. |
@@ -366,9 +366,10 @@ The mirror screen (demo only) shows the live state: transcript, extracted fields
 
 ### 5.4 Read-back TTS (pre-recorded clips for stage; Android offline TTS first)
 
-- **Build order (D18):** implement read-back with Android `TextToSpeech` using an explicitly offline `hi-IN` / `ta-IN` voice (`isNetworkConnectionRequired == false`), behind a `Speaker` interface. A clip player implements the same interface and replaces TTS for the demo once clips exist (target T+16). If a clip is missing, that phrase falls back to TTS.
+- **Build order (D18):** implement read-back with Android `TextToSpeech` using an explicitly offline `hi-IN` / `ta-IN` voice (`isNetworkConnectionRequired == false`), behind a `Speaker` interface. **TTS is the demo read-back for now:** recording Session B is deferred, so there is no T+16 clip target. If clips are recorded later, a clip player implements the same interface and replaces TTS phrase by phrase, and any missing clip falls back to TTS. The pre-demo checklist must confirm that the offline hi-IN and ta-IN voices are installed on the CMF Phone 2 Pro.
 
-- Clips are 16 kHz mono WAVs per language, recorded by a native speaker in one quiet session. Target: **≈70 clips per language**:
+- **The normative clip list (file names, wording, ETA buckets) is `.plans/voice/recording-script.md`: 85 clips per language.** It supersedes the summary below. People and injured counts are whole phrases, and ETA uses buckets.
+- Clips are 16 kHz mono WAVs per language, recorded by a native speaker in one quiet session. Summary:
   - cardinal numbers 0–14
   - "14 or more"
   - floor ordinals −2…15 + "ground" + "basement"
@@ -613,6 +614,7 @@ The seq counter, cached last SOS body, cached PROFILE, last fix and baro referen
 
 Pre-demo checklist:
 - Airplane mode is ON on the phone and the laptop.
+- Offline Google TTS voices for Hindi and Tamil are installed on the phone (Settings → Text-to-speech → Google → Install voice data), and read-back works in airplane mode.
 - Battery optimisation is OFF for Trata on the phone (Settings → Apps → Trata → Battery → Unrestricted). Nothing OS can otherwise kill the armed foreground service.
 - The case LiPo is charged and the spare board is flashed.
 - The base `HELLO` line shows sf=9.
@@ -649,7 +651,7 @@ Every fallback is rehearsed at least 3×.
 |---|---|---|
 | 1. Packet + protocol (build first) | Claude Opus 5.5 | Effort: high |
 | 2. Phone app (Android) | Gemini 4 Carbon | Thinking: highest |
-| 3. Case firmware (ESP32 + LoRa) | Claude Opus 5.5 | Effort: high |
+| 3. Case firmware (ESP32 + LoRa) | Gemini 4 Hydrogen | Thinking: high |
 | 4. Base station (dashboard + serial, incl. sim) | Gemini 4 Hydrogen | Thinking: high |
 | Cross-review of Claude's code, before every merge | Gemini 4 Hydrogen | Medium |
 | Cross-review of Gemini's code, before every merge | Claude Sonnet 5.5 | Medium |
@@ -693,7 +695,7 @@ The merge order is **packet → sim+base → app → firmware → full airplane-
 
 Merge after CP3.
 
-### 11.4 firmware (Claude Opus 5.5, high effort + human at the bench): T+3 → T+24
+### 11.4 firmware (Gemini 4 Hydrogen, high thinking + human at the bench): T+3 → T+24
 
 | Window | Work |
 |---|---|

@@ -1,6 +1,6 @@
-# Hand-off: firmware (Claude Opus 5.5, high effort, plus a human at the bench)
+# Hand-off: firmware (Gemini 4 Hydrogen, high thinking, plus a human at the bench)
 
-Paste everything below the line into the `case-firmware` worktree's agent. Run it on **Opus 5.5 at high effort** (`/model`, `/effort high`).
+Paste everything below the line into the `case-firmware` worktree's agent. Run it on **Gemini 4 Hydrogen at high thinking**.
 
 ---
 
