@@ -368,7 +368,8 @@ The mirror screen (demo only) shows the live state: transcript, extracted fields
 
 - **Build order (D18):** implement read-back with Android `TextToSpeech` using an explicitly offline `hi-IN` / `ta-IN` voice (`isNetworkConnectionRequired == false`), behind a `Speaker` interface. A clip player implements the same interface and replaces TTS for the demo once clips exist (target T+16). If a clip is missing, that phrase falls back to TTS.
 
-- Clips are 16 kHz mono WAVs per language, recorded by a native speaker in one quiet session. Target: **≈70 clips per language**:
+- **The normative clip list (file names, wording, ETA buckets) is `.plans/voice/recording-script.md`: 85 clips per language.** It supersedes the summary below. People and injured counts are whole phrases, and ETA uses buckets.
+- Clips are 16 kHz mono WAVs per language, recorded by a native speaker in one quiet session. Summary:
   - cardinal numbers 0–14
   - "14 or more"
   - floor ordinals −2…15 + "ground" + "basement"
