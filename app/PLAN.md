@@ -1,13 +1,17 @@
-# Trata phone app: Phase 1 plan
+# Trata phone app: plan
 
-Status: **DRAFT, waiting for OK.** Nothing gets built until you approve this plan and answer the questions in §9.
+Status: **APPROVED 2026-11-29**, with the changes in `.plans/handoffs/app.md`. §9 is resolved and the sections below are updated to match it.
 
 Sources:
 - The brief for this workstream.
-- `.plans/trata-v1-spec.md` (on `origin/packet-protocol`, not on this branch yet), mainly §0, §1, §5 and §2 (reference only).
-- `packet/kotlin/.../TrataPacket.kt` (reference only, for field names and code values).
+- `.plans/trata-v1-spec.md`, merged into this branch from `origin/packet-protocol`. Mainly §0, §1, §2, §4 and §5.
+- `.plans/handoffs/app.md`: the answers to §9.
+- `packet/kotlin/.../TrataPacket.kt`: the wire encoder. The app consumes it read-only through a Gradle `srcDir`.
 
-Scope: `app/` only. No `packet/`. No byte format, CRC or bit-packing code. No BLE.
+Scope:
+- Only `app/` is edited.
+- No byte format, CRC or bit-packing code lives in `app/`. All of it comes from `packet/`.
+- BLE (spec §4) comes into scope after M4.
 
 ---
 
@@ -18,10 +22,10 @@ Scope: `app/` only. No `packet/`. No byte format, CRC or bit-packing code. No BL
 ```
 app/
   settings.gradle.kts, build.gradle.kts, gradle/ (wrapper + libs.versions.toml)
-  core/        pure Kotlin/JVM: no Android imports, unit-tested on the JVM
-  phone/       Android application (Compose, service, audio, ASR, TTS, location, storage)
-  tools/       laptop scripts: fetch_models.sh, push_models.sh, export_indicconformer.py
-  testdata/    benchmark WAVs + reference transcripts (WAVs git-ignored, list committed)
+  core/        pure Kotlin/JVM: no Android imports, unit-tested on the JVM; includes packet/kotlin via srcDir
+  phone/       Android application (Compose, service, audio, ASR, TTS, location, storage, BLE)
+  tools/       laptop scripts: fetch_models.sh, push_models.sh
+  testdata/    benchmark sentence list (WAVs are git-ignored)
   PLAN.md, README.md, BENCHMARK.md
 ```
 
@@ -29,216 +33,198 @@ app/
 
 | Package | Contents |
 |---|---|
-| `alert` | `TrataAlert`, `CrisisType`, `MedicalFlag`, `BloodGroup`, `Urgency`, `LatLon`, `AlertSender`, `LogSender`, `SendKind` |
-| `text` | Normaliser (nukta/chandrabindu, ZWJ/ZWNJ, Indic + ASCII digits, Latin lowercase), tokenizer |
-| `extract` | Rule/keyword extractor (crisis, headcount, injured, floor), yes/no classifier, medical-profile extractor. Vocabulary per language in plain Kotlin tables (Devanagari, Tamil script **and** romanised/Hinglish/Tanglish forms) |
-| `urgency` | Deterministic urgency rule (§6) |
-| `readback` | Builds the read-back and follow-up sentences per language from a `TrataAlert` |
-| `flow` | SOS conversation state machine. Pure logic, driven by events (`SpeechEnded`, `Transcript`, `Silence`, `TtsDone`, ...) with an injected clock, so all timeouts are JVM-testable |
+| `alert` | `TrataAlert`, `CrisisType`, `MedicalFlag`, `BloodGroup`, `Urgency`, `LatLon`, `MedicalProfile`, `AlertSender`, `LogSender`, `SendKind` |
+| `text` | Normaliser (nukta/chandrabindu, ZWJ/ZWNJ, Indic + ASCII digits, Latin lowercase) and tokenizer |
+| `extract` | Rule/keyword extractor (crisis, headcount, injured, floor), yes/no classifier and medical-profile extractor. The vocabulary per language is plain Kotlin tables: Devanagari, Tamil script **and** romanised (Hinglish/Tanglish) forms. |
+| `urgency` | The spec §5.6 rule |
+| `readback` | Builds the read-back phrase list per language from a `TrataAlert`. The same phrase keys work for TTS and for clips. |
+| `flow` | SOS conversation state machine. Pure logic, driven by events, with an injected clock, so every timeout is JVM-testable. |
+| `wire` | `TrataAlert → trata.packet.VictimPacket` / `ProfilePacket` mapper. It only calls `TrataPacket.encode`. |
 
 `phone` holds the Android adapters behind small interfaces defined in `core`:
 
-| Interface | Phase 1 implementation |
+| Interface | Implementation |
 |---|---|
-| `AlertSender` | `LogSender`: logs the alert (Logcat + an on-device JSONL log) and shows it on the mirror. Phase 2 adds `BleSender` with the `TrataAlert → packet` mapper. |
-| `Recognizer` | `SherpaIndicConformer`, `WhisperRecognizer` (benchmark only; the loser is removed from the APK after M2) |
-| `Vad` | Silero VAD via sherpa-onnx. End of speech = 700 ms of silence, hard cap 12 s (spec §5.2) |
-| `Speaker` | `AndroidTtsSpeaker` (offline voices only). The interface also fits a later pre-recorded clip player (spec D18). |
-| `LocationStore` | Fused provider (GPS, works in airplane mode) with a `LocationManager` GPS fallback. Persists the last fix + timestamp. Manual override. |
-| `ProfileStore` | DataStore + kotlinx.serialization (one small record; Room is overkill for it) |
+| `AlertSender` | `LogSender` (M1): logs the alert and the encoded packet hex, and shows both on the mirror. `BleSender` (after M4): spec §4. |
+| `Recognizer` | `SherpaRecognizer` (IndicConformer NeMo CTC). Whisper via sherpa-onnx is configured only if the T+7 gate fails. |
+| `Vad` | Silero VAD via sherpa-onnx. End of speech is 700 ms of silence. Hard cap 12 s. |
+| `Speaker` | `AndroidTtsSpeaker` (offline voices only) now. `ClipSpeaker` (per-language WAVs, spec §5.4) for the stage. A phrase with a missing clip falls back to TTS. |
+| `LocationStore` | `LocationManager` GPS + fused/passive updates, all offline. Persists the last fix and its timestamp. Manual coordinate entry at setup. |
+| `ProfileStore` | DataStore + kotlinx.serialization |
 
 ### 1.2 Process model
 
-- **`ArmedService`**: a foreground service (`microphone|location`; `connectedDevice` is added in phase 2), started from the setup screen. It owns the mic, VAD, ASR, TTS and the flow state machine, so an emergency never depends on an activity being open. Android 14+ forbids starting a mic FGS from the background, so it must be armed in advance. The "Trata armed" notification is part of setup.
+- **`ArmedService`** is a foreground service, started from setup.
+  - Type `microphone|location`, plus `connectedDevice` once BLE lands.
+  - It owns the mic, VAD, ASR, TTS, the sender and the flow state machine. An emergency never depends on an activity being open.
+  - It must be armed in advance: Android 14+ forbids starting a mic FGS from the background.
+- **Setup asks for an unrestricted battery exemption.** On Nothing OS (the CMF Phone 2 Pro) the FGS can be killed without it.
 - **Triggers:**
-  1. Big SOS button (testing), on the mirror screen and in the notification.
-  2. Power button ×3: three SCREEN_OFF/ON toggles within 2 s, detected inside the service. Works with the screen off. Behaviour varies by OEM, so this is best effort.
-  3. Volume-down ×3 within 2 s: **only while the app is in the foreground** (see Q8).
-  4. Wake word: skipped.
-- **The victim flow is voice-only.** It never needs the screen. The mirror screen only *observes* the service state via a `StateFlow`.
+  1. The case button, via BLE STATUS `event=1`. This is the primary trigger on stage. It arrives with BLE.
+  2. Power button ×3: three SCREEN_OFF/ON toggles within 2 s. Best effort.
+  3. The on-screen SOS button (testing), on the mirror screen and in the notification.
+- **Volume-down ×3 on the mirror screen is not an SOS trigger.** It is the golden-clip fallback (spec §9): it feeds a pre-recorded demo WAV through the same pipeline.
+- **The victim flow is voice-only.** The mirror screen only observes the service's `StateFlow`.
 
-### 1.3 Voice SOS flow (with timings)
+### 1.3 Voice SOS flow (spec §5.2, D19)
 
 ```
-trigger ──► prompt "Boliye, kya hua?" (TTS)            ≤300 ms
+trigger ──► prompt "Boliye, kya hua?"                   ≤300 ms
         ──► listen (VAD, 700 ms end-silence, 12 s cap)
         ──► ASR (whole utterance)                       ≤1.2 s target
         ──► extract + urgency                           ≤50 ms
-        ──► SEND SOS (LogSender) ║ read-back starts     ≤3 s hard from end of speech
-        ──► follow-up if headcount or injured is null   (ONE question, 5 s silence → skip)
-        ──► "sahi?" → listen yes/no                     (5 s silence → keep what was sent)
-              yes  → send SOS_CONFIRMED
-              no   → "phir se boliye" → listen → re-extract → send new SOS → read back (max 1 loop)
+        ──► SEND SOS ║ read-back "… — sahi?"            ≤3 s hard from end of speech
+        ──► listen for yes/no (5 s of silence → keep what was sent)
+              haan  → send SOS_CONFIRMED (same fields)
+              nahin → "phir se boliye" → listen → re-extract → send a new SOS → read-back (max 1 loop)
+        ──► send PROFILE (if one exists) right after the first SOS
 ```
 
-This is "send first, correct after" (spec D19). The SOS is sent **before** any question is asked, so nothing blocks it. See Q2.
-
-Latency is timestamped at each arrow (`SystemClock.elapsedRealtimeNanos`). "Read-back starts" = `UtteranceProgressListener.onStart`. Each run is appended to `files/latency.csv` and shown on the mirror as a breakdown.
+- The flow is "send first, correct after".
+- There are no follow-up questions. A field that wasn't said is sent as unknown.
+- One silence timeout applies everywhere: **5 s**.
+- Each arrow is timestamped. "Read-back starts" is the moment the first audio buffer starts playing. Every run is appended to `files/latency.csv` and shown on the mirror screen.
 
 ### 1.4 Data model (core)
 
 ```kotlin
 data class TrataAlert(
     val crisisType: CrisisType?,        // null = unknown
-    val headcount: Int?,                // null = unknown, never 0-as-unknown
+    val headcount: Int?,                // null = unknown; a voice SOS always has ≥1 (D21)
     val injured: Int?,
     val floor: Int?,                    // 0 = ground, negative = basement
-    val medicalFlags: Set<MedicalFlag>, // from the profile; empty = none known
+    val medicalFlags: Set<MedicalFlag>, // from the profile
     val bloodGroup: BloodGroup?,
-    val urgency: Urgency?,              // null = unknown
+    val urgency: Urgency?,              // null only for "no SOS yet"; a voice SOS is ≥ LOW
     val lastKnownLocation: LatLon?,     // null = never had a fix
     val locationAgeSeconds: Long?,
     val locationIsManual: Boolean,
 )
-enum class CrisisType { COLLAPSE, FLOOD, FIRE, EARTHQUAKE, LANDSLIDE, TRAPPED, MEDICAL, CYCLONE, STAMPEDE, GAS_LEAK, OTHER }
-enum class MedicalFlag { DIABETIC_INSULIN, CANNOT_WALK, SEVERE_ALLERGY, CARDIAC, PREGNANT, ELDERLY, CHILD, DIALYSIS }
-enum class Urgency { LOW, HIGH, CRITICAL }
-enum class SendKind { SOS, SOS_CONFIRMED, PROFILE }
-
 interface AlertSender { suspend fun send(alert: TrataAlert, kind: SendKind): SendResult }
 ```
 
-These are domain types, not wire types. No byte layout lives in `app/`. In phase 2, one mapper converts `TrataAlert → trata.packet.VictimPacket`. `ELDERLY`/`CHILD` become the profile's `age_band`, and `DIABETIC_INSULIN`/`CANNOT_WALK`/`SEVERE_ALLERGY` become the 3 SOS bits.
+The mapper turns these into wire fields:
+- `CrisisType` → the 1:1 crisis code.
+- `DIABETIC_INSULIN`, `CANNOT_WALK` and `SEVERE_ALLERGY` → the 3 SOS medical bits.
+- `ELDERLY` / `CHILD` → the profile's `age_band`.
+- `null` → the wire's unknown code, handled by `packet/`.
 
 ---
 
 ## 2. Libraries
 
-All versions are pinned in `libs.versions.toml`. Nothing makes a network call at runtime. The app requests **no `INTERNET` permission**: the manifest removes it with `tools:node="remove"`, so a transitive library cannot add it back. That gives a hard airplane-mode guarantee.
+- All versions are pinned in `gradle/libs.versions.toml`. Nothing makes a network call at runtime.
+- **There is no `INTERNET` permission.** The manifest removes it with `tools:node="remove"`.
 
 | Library | Use |
 |---|---|
-| Kotlin 2.x, AGP 8.x, JDK 17, compileSdk 35, minSdk 26, targetSdk 35 | Toolchain (already installed on this Mac: JDK 17, SDK 34–36, NDK 28) |
-| Jetpack Compose (BOM) + Material 3 | Setup and mirror screens only, themed per `design/STYLE.md` |
-| kotlinx.coroutines, kotlinx.serialization | Flow, state, persistence |
-| DataStore | Profile, language, settings, last-known location |
-| play-services-location | Fused provider (works offline). `LocationManager` fallback if GMS is missing |
-| sherpa-onnx Android AAR (k2-fsa) | Silero VAD + IndicConformer CTC (+ Whisper, if chosen in Q3) |
-| whisper.cpp (built from source with the NDK via CMake, JNI) | Benchmark candidate (a) only. See Q3 |
-| osmdroid + MBTiles (optional) | Offline "tap to set location" map, only if a tile file is provided (Q9) |
-| JUnit 5 (core), AndroidX Test (instrumented) | Tests |
+| Kotlin 2.3, AGP 9.1, Gradle 9.3, JDK 17, compileSdk 36, minSdk 26 | Toolchain |
+| Jetpack Compose (BOM) + Material 3 | Setup and mirror screens |
+| kotlinx.coroutines, kotlinx.serialization, DataStore | Flow, state, persistence |
+| sherpa-onnx Android AAR v2.0.3 (k2-fsa GitHub release, fetched by Gradle at build time and verified by SHA-256) | Silero VAD + NeMo CTC ASR (+ Whisper fallback) |
+| JUnit 5 (core) | Tests |
 
-Fonts and icons are bundled as resources (e.g. Material Symbols subset + the STYLE.md fonts). No downloadable fonts, no Google Fonts provider.
-
-ABI: **arm64-v8a only**, which keeps the native libraries small.
-
----
+- Fonts and icons are bundled (system fonts plus vector drawables until STYLE.md exists).
+- ABI: **arm64-v8a only**.
 
 ## 3. Model files
 
-Models are **not** committed. `tools/fetch_models.sh` downloads/exports them on the laptop. `tools/push_models.sh` runs `adb push` into `/sdcard/Android/data/<pkg>/files/models/`. The app checks they are present at setup and says so on screen. Sizes are estimates, to be confirmed in M2.
+Models are **not** committed:
+- `tools/fetch_models.sh` downloads them, pinned by revision, and verifies each SHA-256.
+- `tools/push_models.sh` runs `adb push` into `/sdcard/Android/data/app.trata/files/models/`.
 
-| File | Purpose | Est. size | RAM at runtime |
-|---|---|---|---|
-| `silero_vad.onnx` (v5) | VAD | ~2 MB | <20 MB |
-| `indicconformer-hi-ctc-int8.onnx` + `tokens.txt` | Hindi ASR (AI4Bharat IndicConformer large, hybrid CTC head, exported via NeMo → ONNX → int8) | ~120–140 MB | ~300–400 MB |
-| `indicconformer-ta-ctc-int8.onnx` + `tokens.txt` | Tamil ASR | ~120–140 MB | ~300–400 MB |
-| `ggml-base-q5_1.bin` | whisper.cpp base (benchmark) | ~57 MB | ~200 MB |
-| `ggml-small-q5_1.bin` | whisper.cpp small (benchmark) | ~180 MB | ~500 MB |
+| File | Source | Size |
+|---|---|---|
+| `silero_vad.onnx` (v5) | k2-fsa/sherpa-onnx `asr-models` release | 2.3 MB |
+| `hi/model.int8.onnx` + `tokens.txt` | `daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8`: a community int8 CTC export of `ai4bharat/indicconformer_stt_hi_hybrid_ctc_rnnt_large` | 137.5 MB |
+| `ta/model.int8.onnx` + `tokens.txt` | `csndhanasekar/sherpa-onnx-indicconformer-ta-int8`: a community export of the Tamil checkpoint (FLEURS WER 33.5% int8 vs 32.1% fp32) | 137.6 MB |
+| *(fallback A, only if the gate fails)* `sherpa-onnx-whisper-small` int8 | k2-fsa release | ~360 MB int8 |
 
-Only the setup language's ASR model is loaded (spec D17), and it is loaded once when the service is armed, never at SOS time. After M2, only the winning engine is pushed. Expected on-device total: ~145 MB (one language) or ~280 MB (both).
-
-The IndicConformer ONNX export is the riskiest step in phase 1. If no ready-made sherpa-onnx export exists, `tools/export_indicconformer.py` does it with NeMo on the laptop (one-time, needs internet on the laptop only).
-
----
+- The official AI4Bharat `.nemo` checkpoints are gated on HF, and no official sherpa-onnx export exists. The community exports change only the file format, as described in their model cards. Swapping in our own export later means just a different file.
+- Only the setup language's model is loaded (D17), once at arm time, never at SOS time.
 
 ## 4. Extraction (M3)
 
-Rule/keyword based, no LLM, pure Kotlin. Vocabulary = spec §5.5 tables, plus romanised forms, because Whisper may emit Latin script and the brief requires Hinglish ("3 log", "teen log", "moonu per", "ground floor", "teesri manzil").
+Rule/keyword based, no LLM, pure Kotlin. The vocabulary is spec §5.5 plus romanised forms ("3 log", "teen log", "moonu per", "ground floor", "teesri manzil").
 
-- Normalise → tokenise → keyword windows of ±3 tokens.
-- **Crisis:** spec priority order (fire > gas > flood > collapse > landslide > earthquake > cyclone > stampede > medical > trapped). No match → `null`.
-- **Numbers:** Hindi/Tamil cardinals and ordinals in native script and romanised; ASCII + Devanagari + Tamil digits; "3rd", "teesri", "moonaavathu".
-- **Headcount:** explicit number within 2 tokens of a people word; else 1 + distinct family words; **else `null`** (see Q1).
-- **Injured:** spec rules 1–4 (number + injury word, family attribution, unattributed = 1, negation = 0). No injury word → `null`.
-- **Floor:** ordinal/number + floor word; ground = 0; basement = −1 (or "−N basement" if a number is given). Else `null`.
-- **Yes/no:** haan/hāṁ/ji/sahi/theek, aamaa/aamaam/sari, yes/yeah/ok vs nahi/na/galat, illai/illa/vendaam/thappu, no. Anything else = silence.
-- Tests: **≥30 transcripts per language** with expected fields, including both spec demo utterances, the 12 benchmark sentences (§7), negations, digits, code-mixing, and the ASR misspellings seen in M2.
+**Process:** normalise → tokenise → keyword windows of ±3 tokens.
 
-## 5. Read-back and follow-up (M4)
+**Crisis:**
+- The first match in spec priority order (fire > gas > flood > collapse > landslide > earthquake > cyclone > stampede > medical > trapped).
+- All 10 codes are supported. No match gives `null` (wire: unspecified).
 
-- Templates per spec §5.4. Unknown fields are skipped. Example, Hindi: "Teen log, ek ghayal, teesri manzil — sahi?". Tamil: "Moonu per, oruthar-ukku kaayam, moonaavathu maadi — sariyaa?"
-- Follow-up: one question for the first missing field (headcount first, then injured): "Kitne log hain?" / "Ethana per irukkeenga?". The answer is parsed with the same extractor and merged. 5 s of silence → skip.
-- Engine: Android `TextToSpeech` with an explicitly selected **offline** `hi-IN` / `ta-IN` voice (`isNetworkConnectionRequired == false`). Setup checks the voice exists and shows a warning if it doesn't, with steps to install it. See Q4.
+**Headcount (D21):**
+- An explicit number within 2 tokens of a people word.
+- Otherwise 1 + distinct family words.
+- A bare "bachao" gives 1.
+- A voice SOS never has a `null` headcount.
 
-## 6. Urgency (M3)
+**Injured:** spec rules 1–5. With no injury word at all, it is `null`.
 
-Spec §5.6 rule, verbatim (critical keywords, fire/gas, flood + water rising, insulin/cannot-walk + collapse-type crisis → critical; injured ≥1 or a serious crisis type → high; else low), **plus** the brief's speech signal:
+**Floor:**
+- An ordinal or number + a floor word.
+- Ground gives 0. Basement gives −1.
+- Otherwise `null`.
 
-- The speech signal can only bump **low → high**. It never decides critical and never downgrades.
-- Trigger: utterance RMS energy above the level recorded during setup by ≥ X dB **and** speech rate (VAD voiced-segment rate) above Y. Thresholds are calibrated in M2 from the recorded clips.
-- The rule stays deterministic for a given recording, so tests can pin it.
+**Yes/no:** the spec table plus romanised and English forms. Anything else counts as silence.
 
-## 7. ASR benchmark (M2)
+**Tests:** ≥30 transcripts per language, including both demo utterances, H0–H5 / T0–T5, negations, digits, code-mixing, and the ASR spellings observed in M2. The native speakers check the vocabulary before the tests are final.
 
-**Sentences** (demo + 5 variations per language; romanised here, references stored in native script). The Tamil needs a native speaker's check (spec open item 4).
+## 5. Read-back
 
-| # | Hindi | Expected (crisis, people, injured, floor) |
-|---|---|---|
-| H0 | Bachao! Building gir gayi, hum teen log hain, maa ghayal hai, teesri manzil. | collapse, 3, 1, 3 |
-| H1 | Bachao, ghar mein paani bhar gaya, hum paanch log hain, koi ghayal nahi, ground floor. | flood, 5, 0, 0 |
-| H2 | Madad karo! Aag lagi hai, 2 log hain, papa ko chot lagi hai, doosri manzil. | fire, 2, 1, 2 |
-| H3 | Pahad gir gaya, landslide hua, hum chaar log hain, do log ghayal hain. | landslide, 4, 2, ? |
-| H4 | Building collapse ho gayi, main aur meri beti basement mein phanse hain, beti ko chot lagi. | collapse, 2, 1, −1 |
-| H5 | Help! 3rd floor pe aag lagi, 6 log hain. | fire, 6, ?, 3 |
+- Spec §5.4 templates. Unknown fields are skipped.
+- `core/readback` produces a list of **phrase keys**, for example `NUM_3, PEOPLE, NUM_1, INJURED, FLOOR_3, CORRECT_Q`. The keys map to:
+  - TTS text, e.g. "teen log, ek ghayal, teesri manzil, sahi?";
+  - clip file names (`hi/num_3.wav`, …) for `ClipSpeaker`.
+- Setup verifies the offline `hi-IN` / `ta-IN` TTS voices exist and shows install steps if they don't.
 
-| # | Tamil | Expected |
-|---|---|---|
-| T0 | Kaappaathunga! Building idinjiduchu, naanga moonu peru irukkom, ammaavukku kaayam, moonaavathu maadi. | collapse, 3, 1, 3 |
-| T1 | Kaappaathunga, veettukulla thanni varuthu, naanga anju peru, yaarukkum kaayam illa, ground floor. | flood, 5, 0, 0 |
-| T2 | Udhavi! Thee pidichiduchu, rendu peru irukkom, appaavukku adipattuduchu, rendaavathu maadi. | fire, 2, 1, 2 |
-| T3 | Mann sarivu aayiduchu, naanga naalu peru, rendu perukku kaayam. | landslide, 4, 2, ? |
-| T4 | Building vizhunthuduchu, naanum en magalum basement-la maattikittom, magalukku kaayam. | collapse, 2, 1, −1 |
-| T5 | Help! 3rd floor-la neruppu, aaru per irukkom. | fire, 6, ?, 3 |
+## 6. Urgency
 
-**Method:**
-- A debug-only "Bench" screen prompts each sentence and records a 16 kHz WAV. Ideally ≥2 speakers × 3 takes; WAVs can also be `adb push`ed.
-- Every recording runs through each candidate engine on the phone.
-- Report per engine and language:
-  - Word accuracy (1 − WER, on normalised text)
-  - Field-extraction accuracy (4 fields × N clips)
-  - Decode time (p50/p90)
-  - End of speech → read-back latency
-  - Model size and peak RAM
-- Results go to `app/BENCHMARK.md`.
+Spec §5.6, verbatim. It uses only the transcript and the profile, and it is deterministic. Every voice SOS gets at least LOW.
 
-**Decision rule:** pick the engine with the best field-extraction accuracy that meets the latency budget. Spec gate: an 8 s Hindi clip decodes in ≤1.5 s. Expectation (not a result): IndicConformer wins on Tamil by a wide margin. Whisper small may be too slow on a mid-range phone, and Whisper base is weak on Tamil.
+## 7. ASR gate (M2, slim)
+
+**Recordings:** one native speaker records H0–H5 or T0–T5 once each (the sentence table is in `testdata/sentences.tsv`), on the phone, using the debug Bench screen.
+
+**Measurements:**
+- word accuracy
+- field accuracy
+- decode time
+- end of speech → read-back latency
+
+These go into a short `BENCHMARK.md`.
+
+**Gate (T+7):** an 8 s Hindi clip decodes in ≤1.5 s on the CMF Phone 2 Pro. Only if it fails, configure Whisper-small via sherpa-onnx (fallback A).
 
 ## 8. Milestones
 
-Each milestone ends with: exact phone test steps + what you should see. **Then I stop and wait for your results.**
+The work does not stop at each milestone. Each milestone gets a report: what was built, and how to test it on the phone.
 
-| M | Deliverable | How you'll test it |
+| M | Deliverable | Phone test |
 |---|---|---|
-| M1 | Gradle skeleton, `core` + `phone`, `TrataAlert`, `AlertSender`, `LogSender`. Unarmed/armed service with notification. SOS button → `LogSender` logs a hard-coded alert. Location store (last fix + age). No INTERNET permission. Debug APK builds. | `adb install`, airplane mode on, arm, tap SOS → Logcat line + JSON on screen. Location age ticks. |
-| M2 | Mic + VAD + both ASR engines + Bench screen + `tools/` scripts. `BENCHMARK.md` (WER + latency). Engine chosen. | Push models, record the 12 sentences, read the results table on the phone. Send me the CSV. |
-| M3 | Extractor, urgency, normaliser, yes/no, ≥30 JVM tests per language. Field accuracy added to `BENCHMARK.md`. | `./gradlew :core:test` (laptop). On the phone: speak → fields on the debug screen. |
-| M4 | Offline TTS read-back, follow-up, yes/no loop, full flow state machine, power ×3 trigger, latency CSV. | Airplane mode, screen off, press power ×3, speak H0 → hear the read-back < 3 s, say "haan" → Logcat `SOS_CONFIRMED`. |
-| M5 | Voice medical profile: 30 s recording → flags + blood group → spoken confirmation → DataStore. Manual location entry. Profile flags flow into `TrataAlert` and urgency. | Record "mujhe sugar hai, insulin leta hoon, blood group O positive" → hears it back, flags saved; the demo SOS becomes critical. |
-| M6 | Setup + demo mirror screens styled per `design/STYLE.md`. Each screen names the inspo image it follows. README + final debug APK. | Walk through setup; project the mirror; run H0 and T0 end to end. |
+| M1 | Gradle skeleton, `core` + `phone`, `TrataAlert`, `AlertSender`, `LogSender` + packet mapper (JVM round-trip vs `demo_sos`), armed FGS, battery-exemption prompt, location store, no INTERNET. Debug APK. | Install, airplane mode, arm, tap SOS → the mirror shows alert JSON + packet hex. |
+| M2 | Mic + VAD + IndicConformer, Bench screen, `tools/` scripts, `BENCHMARK.md`. | Push models, record the 6 sentences, read decode times on screen. |
+| M3 | Extractor, urgency, yes/no, ≥30 JVM tests per language. | `./gradlew :core:test`. On the phone: speak → fields. |
+| M4 | TTS read-back, yes/no loop (D19), flow state machine, power ×3, golden clip, latency CSV. **CP2.** | Airplane mode, power ×3, speak H0 → hear the read-back < 3 s and see the correct hex on the mirror. |
+| M5 | Voice medical profile (spec §5.7), manual coordinate entry. | Speak a profile → see and edit the fields → the demo SOS becomes critical. |
+| BLE | `BleSender` (spec §4): GATT TX/STATUS/CONTROL, PING 10 s, STATUS → §5.8 voice feedback, case-button trigger, PROFILE write. `ClipSpeaker`. | With a case: SOS → "Message received". **CP3** with firmware. |
+| M6 | Styling per `design/STYLE.md`, once the design assets exist. Until then: plain, legible screens. | n/a |
 
----
+## 9. Decisions (resolved 2026-11-29)
 
-## 9. Decisions I need from you
+| # | Question | Decision |
+|---|---|---|
+| 1 | Headcount when nothing is said | Spec D21: a bare "bachao" → 1. Never `null` for a voice SOS. |
+| 2 | Send vs confirm | Send first, correct after. **No follow-up questions.** 5 s silence everywhere. |
+| 3 | Whisper runtime | sherpa-onnx only. Whisper is fallback A, used only if the gate fails. |
+| 4 | Read-back voice | Android offline TTS first. `ClipSpeaker` for the stage. TTS is the fallback for a missing clip. |
+| 5 | Crisis set | The full spec set, 1:1 with the wire. |
+| 6 | Urgency speech signal | Dropped. Spec §5.6 only. |
+| 7 | Demo phone | CMF Phone 2 Pro (Dimensity 7300 Pro, 8 GB). Unrestricted battery exemption at setup. Native hi + ta speakers are available. |
+| 8 | Volume trigger | Not an SOS trigger. Volume-down ×3 on the mirror screen = golden clip. |
+| 9 | Manual location | Coordinate entry at setup only. Low priority, after M4. No map. |
 
-The brief and the spec disagree in places. My recommendation comes first in each.
+## 10. Open items
 
-1. **Headcount when nothing is said.** The brief says unsaid → `null`, and `null` triggers one follow-up. Spec D21 says a bare "bachao" → 1. *Recommend the brief's rule:* explicit number → that number; family words → 1 + family; otherwise `null` → follow-up. The phase 2 mapper sends `null` as unknown.
-2. **Order of send vs confirm.** The brief's order is read-back → yes/no → follow-up → send. Spec D19 is send first, correct after. *Recommend D19 + the brief's follow-up:*
-   - send the SOS right after extraction;
-   - ask the follow-up;
-   - "haan" → `SOS_CONFIRMED`; "nahi" → listen again and re-send.
-   - One silence timeout: 5 s (the spec says 8 s for yes/no; I'd use 5 s everywhere for a tighter demo).
-3. **Whisper runtime for the bake-off.** The brief says whisper.cpp via JNI. sherpa-onnx can also run Whisper (it is the spec's fallback A), which means one native runtime and one API, and less JNI work. *Recommend sherpa-onnx for both candidates.* If you want whisper.cpp specifically, I'll build it, at a cost of roughly half a day.
-4. **Read-back voice.** The brief says Android offline voices or Indic-TTS. Spec D18 says pre-recorded clips. *Recommend Android offline TTS now* (no recording session needed), behind the `Speaker` interface so clips can replace it later. Risk: some OEM TTS engines lack an offline Tamil voice, so the demo phone needs Google TTS with hi-IN and ta-IN downloaded.
-5. **Crisis set.** The brief lists 5 types; the spec has 10 wire codes. *Recommend extracting the full spec set,* so phase 2 maps 1:1. The brief's 5 are a subset; the rest cost only a few keywords each.
-6. **Urgency speech signal.** *Recommend the bump-only rule in §6* (low → high, never critical). The alternative is to drop it and use the spec rule only.
-7. **Demo phone.** Which model and how much RAM (spec open item 1)? This decides whether IndicConformer large can meet the latency gate. I'd like it before M2.
-8. **Volume-button trigger.** It only works while the app is in the foreground, unless you enable an Accessibility Service (intrusive; Play-store-hostile). *Recommend:* power ×3 (works with the screen off) + volume-down ×3 in the foreground only.
-9. **Manual location.** *Recommend coordinate entry now,* plus an osmdroid tap-map only if the base station's Bengaluru MBTiles file is available (same file → same map as the base). Otherwise coordinates only.
-
-## 10. Blockers outside my folder
-
-- **Design assets are missing.** `design/inspo/` and `design/logo/` contain only `.gitkeep` (branch `paradev-workspace-setup-af244018`). `design/NOTES.md` and `design/STYLE.md` don't exist, and the base station has no style yet. I can't extract a palette or map screens to inspo images until they are added. This doesn't block M1–M5. Once the images land, I'll propose `design/STYLE.md` and wait for your OK before M6.
-- **`.plans/` is not on this branch.** I read the spec from `origin/packet-protocol`. Fine for now; it arrives with the packet merge.
-- **Tamil vocabulary** (spec §5.5 and the T-sentences above) needs a native-speaker check before the M3 tests are final.
+- **Design assets:** `design/inspo/` and `design/logo/` are still empty. M6 waits for them.
+- **Vocabulary check:** the native speakers check the vocabulary and the H/T sentences before M3 is final.

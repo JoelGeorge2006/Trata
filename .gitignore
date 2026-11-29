@@ -13,3 +13,10 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# app
+app/local.properties
+app/phone/libs/*.aar
+app/models/
+app/testdata/wav/
+*.apk
