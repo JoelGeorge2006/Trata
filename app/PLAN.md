@@ -228,3 +228,15 @@ The work does not stop at each milestone. Each milestone gets a report: what was
 
 - **Design assets:** `design/inspo/` and `design/logo/` are still empty. M6 waits for them.
 - **Vocabulary check:** the native speakers check the vocabulary and the H/T sentences before M3 is final.
+
+## 11. Progress (2026-11-29)
+
+| Item | State |
+|---|---|
+| M1 skeleton, `TrataAlert`, `AlertSender`/`LogSender`, mapper | Done. The JVM round-trip equals `demo_sos` / `demo_sos_confirmed`. |
+| M2 ASR gate | App side done: Bench tab, scripts, models pinned. Laptop proxy in `BENCHMARK.md`. **The on-phone gate has not been run.** |
+| M3 extraction, urgency, yes/no | Done. 34 Hindi + 34 Tamil transcripts plus observed-ASR regression. Native-speaker vocabulary check pending. |
+| M4 read-back, D19 loop, power ×3, golden clip, latency CSV | Done in code. **Not yet verified on the phone (CP2).** |
+| M5 voice profile, manual coordinates | Done in code. |
+| BLE (`BleSender`, STATUS feedback, case-button trigger, PROFILE write) + `ClipSpeaker` + clip recorder | Done in code. Needs the case firmware (CP3). |
+| M6 styling | Waiting for `design/` assets. |
