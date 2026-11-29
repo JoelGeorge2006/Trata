@@ -86,7 +86,7 @@ class Vocab(
                     "jal rahi*", "jal rahe*", "dhuan*", "dhuaan*", "dhuaa$", "dhua$") +
                 terms(CrisisType.EARTHQUAKE, "भूकंप", "भूकम्प", "भूचाल", "अर्थक्वेक", "bhukamp*", "bhookamp*", "bhukump*",
                     "bhuchal*", "bhoochal*") +
-                terms(CrisisType.LANDSLIDE, "भूस्खलन", "लैंडस्लाइड", "पहाड़ गिर", "पहाड़ खिसक", "मिट्टी धंस", "मिट्टी गिर", "bhuskhalan*",
+                terms(CrisisType.LANDSLIDE, "भूस्खलन", "लैंडस्लाइड", "लैंडस्ला", "लैंडसला", "पहाड़ गिर", "पहाड़ खिसक", "मिट्टी धंस", "मिट्टी गिर", "bhuskhalan*",
                     "pahad gir*", "pahaad gir*", "pahar gir*", "pahaar gir*", "mitti dhas*", "mitti dhans*", "mitti gir*") +
                 terms(CrisisType.TRAPPED, "फंस", "फसे$", "निकल नहीं", "phans*", "phas*", "fans*", "fasa$", "fase$",
                     "fasi$", "nikal nahi*") +
@@ -144,7 +144,7 @@ class Vocab(
             floorWord = terms(U, "मंजिल", "मंज़िल", "माला$", "माले$", "फ्लोर", "manzil*", "manjil*", "mazil*",
                 "maala$", "mala$", "maale$", "floor*", "flor$", "storey"),
             ground = terms(U, "ग्राउंड", "भूतल", "ground*", "graund*"),
-            basement = terms(U, "बेसमेंट", "तहखाना", "तहखाने", "basement*", "tehkhana*", "tahkhana*", "tehkhane"),
+            basement = terms(U, "बेसमेंट", "बेसमेन्ट", "तहखाना", "तहखाने", "basement*", "tehkhana*", "tahkhana*", "tehkhane"),
             yes = terms(U, "हां", "हा$", "जी$", "सही", "ठीक", "haan*", "han$", "ha$", "haa$", "ji$", "jee$", "sahi",
                 "theek", "thik", "yes", "yeah", "yep", "ok", "okay", "correct", "right"),
             no = terms(U, "नहीं", "नही$", "ना$", "गलत", "nahi*", "nai$", "na$", "naa$", "galat*", "no$", "nope",
@@ -238,7 +238,7 @@ class Vocab(
             floorWord = terms(U, "மாடி", "தளம்", "தளத்", "ஃப்ளோர்", "ப்ளோர்", "புளோர்", "maadi*", "madi$",
                 "madila", "thalam*", "thalath*", "floor*"),
             ground = terms(U, "தரை தளம்", "தரைத்தள", "கிரவுண்ட்", "tharai thalam*", "tharaithalam*", "ground*"),
-            basement = terms(U, "அடித்தளம்", "அடித்தள", "பேஸ்மென்ட்", "பேஸ்மெண்ட்", "adithalam*", "adi thalam*", "basement*"),
+            basement = terms(U, "அடித்தளம்", "அடித்தள", "பேசமெண்ட", "பேசுமென்ட", "பேஸ்மென்ட்", "பேஸ்மெண்ட்", "adithalam*", "adi thalam*", "basement*"),
             yes = terms(U, "ஆமா", "ஆம்$", "சரி", "aama*", "aamaa*", "aamam", "sari$", "seri$", "aam$", "yes",
                 "yeah", "ok", "okay", "correct", "right"),
             no = terms(U, "இல்லை", "இல்ல", "வேண்டாம்", "தப்பு", "சரியில்ல", "illai*", "illa$", "illae", "ille",

@@ -1,6 +1,9 @@
 package app.trata.core.readback
 
+import app.trata.core.alert.BloodGroup
 import app.trata.core.alert.Language
+import app.trata.core.alert.MedicalFlag
+import app.trata.core.alert.MedicalProfile
 import app.trata.core.alert.TrataAlert
 
 /**
@@ -169,6 +172,38 @@ object PhraseBook {
             else "${taOrd.getOrElse(n) { n.toString() }} அடித்தளம்"
         }
         return (if (lang == Language.HINDI) hi else ta)[key] ?: key
+    }
+
+    private val flagHi = mapOf(
+        MedicalFlag.DIABETIC_INSULIN to "शुगर, इंसुलिन", MedicalFlag.CANNOT_WALK to "चल नहीं सकते",
+        MedicalFlag.SEVERE_ALLERGY to "गंभीर एलर्जी", MedicalFlag.CARDIAC to "दिल की बीमारी", MedicalFlag.PREGNANT to "गर्भवती",
+        MedicalFlag.ELDERLY to "बुज़ुर्ग", MedicalFlag.CHILD to "बच्चा", MedicalFlag.DIALYSIS to "डायलिसिस",
+    )
+    private val flagTa = mapOf(
+        MedicalFlag.DIABETIC_INSULIN to "சர்க்கரை நோய், இன்சுலின்", MedicalFlag.CANNOT_WALK to "நடக்க முடியாது",
+        MedicalFlag.SEVERE_ALLERGY to "கடுமையான அலர்ஜி", MedicalFlag.CARDIAC to "இதய நோய்", MedicalFlag.PREGNANT to "கர்ப்பிணி",
+        MedicalFlag.ELDERLY to "முதியவர்", MedicalFlag.CHILD to "குழந்தை", MedicalFlag.DIALYSIS to "டயாலிசிஸ்",
+    )
+    private fun bloodSpoken(lang: Language, b: BloodGroup): String {
+        val hi = lang == Language.HINDI
+        val letter = when (b) {
+            BloodGroup.A_POS, BloodGroup.A_NEG -> if (hi) "ए" else "ஏ"
+            BloodGroup.B_POS, BloodGroup.B_NEG -> if (hi) "बी" else "பி"
+            BloodGroup.AB_POS, BloodGroup.AB_NEG -> if (hi) "एबी" else "ஏபி"
+            BloodGroup.O_POS, BloodGroup.O_NEG -> if (hi) "ओ" else "ஓ"
+        }
+        val pos = b.label.endsWith("+")
+        val sign = if (hi) (if (pos) "पॉज़िटिव" else "नेगेटिव") else (if (pos) "பாசிட்டிவ்" else "நெகட்டிவ்")
+        return (if (hi) "ब्लड ग्रुप " else "இரத்த வகை ") + "$letter $sign"
+    }
+
+    /** Setup-time spoken confirmation of the voice medical profile (spec §5.7). */
+    fun profileText(lang: Language, p: MedicalProfile): String {
+        val names = if (lang == Language.HINDI) flagHi else flagTa
+        val parts = MedicalFlag.entries.filter { it in p.flags }.map { names.getValue(it) }.toMutableList()
+        p.bloodGroup?.let { parts += bloodSpoken(lang, it) }
+        if (parts.isEmpty()) parts += if (lang == Language.HINDI) "कोई मेडिकल जानकारी नहीं" else "மருத்துவ தகவல் இல்லை"
+        return parts.joinToString(", ") + ". " + text(lang, Keys.PROFILE_SAVED)
     }
 
     /** Every key a clip recording session needs for [lang] (spec §5.4, ≈70 clips). */

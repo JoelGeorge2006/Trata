@@ -23,7 +23,8 @@ object TextNormalizer {
         for (ch in decomposed) {
             when {
                 ch == NUKTA || ch == ZWJ || ch == ZWNJ -> Unit
-                ch == CHANDRABINDU -> sb.append(ANUSVARA)
+                // ASR sometimes emits both marks ("मांँ"): never two anusvaras in a row.
+                ch == CHANDRABINDU || ch == ANUSVARA -> if (sb.lastOrNull() != ANUSVARA) sb.append(ANUSVARA)
                 ch in '०'..'९' -> sb.append('0' + (ch - '०'))
                 ch in '௦'..'௯' -> sb.append('0' + (ch - '௦'))
                 ch in 'A'..'Z' -> sb.append(ch.lowercaseChar())
