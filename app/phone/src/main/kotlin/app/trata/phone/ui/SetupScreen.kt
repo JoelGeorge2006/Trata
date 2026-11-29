@@ -85,6 +85,7 @@ fun SetupScreen(activity: Activity) {
     val loc = remember(tick) { granted(Manifest.permission.ACCESS_FINE_LOCATION) }
     val call = remember(tick) { granted(Manifest.permission.CALL_PHONE) }
     val sms = remember(tick) { granted(Manifest.permission.SEND_SMS) }
+    val smsIn = remember(tick) { granted(Manifest.permission.RECEIVE_SMS) }
     val notif = remember(tick) { Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS) }
     val fullScreen = remember(tick) {
         Build.VERSION.SDK_INT < 34 || ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
@@ -103,6 +104,7 @@ fun SetupScreen(activity: Activity) {
         Check("Location (GPS)", loc)
         Check("Phone calls (auto-dial the responder)", call)
         Check("SMS (fallback when the server is unreachable)", sms)
+        Check("Receive SMS (hear the rescue team's reply with no internet)", smsIn)
         Check("Notifications", notif)
         Check("Full-screen countdown over the lock screen", fullScreen, if (fullScreen) null else "Tap \"Full-screen permission\" and allow Trata")
         Check("Battery: Unrestricted (Nothing OS kills the service otherwise)", battery)
@@ -120,6 +122,7 @@ fun SetupScreen(activity: Activity) {
                 perms.launch(buildList {
                     add(Manifest.permission.RECORD_AUDIO); add(Manifest.permission.ACCESS_FINE_LOCATION)
                     add(Manifest.permission.ACCESS_COARSE_LOCATION); add(Manifest.permission.CALL_PHONE); add(Manifest.permission.SEND_SMS)
+                    add(Manifest.permission.RECEIVE_SMS)
                     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
                 }.toTypedArray())
             }) { Text("Grant permissions") }
