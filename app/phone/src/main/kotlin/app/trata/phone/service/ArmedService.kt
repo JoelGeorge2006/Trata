@@ -117,7 +117,7 @@ class ArmedService : Service() {
         scope.launch {
             while (true) {
                 val u = speechQueue.poll() ?: break
-                runCatching { graph.tts.say(u) }
+                runCatching { graph.mouth.say(u) }
             }
         }
     }
@@ -141,7 +141,7 @@ class ArmedService : Service() {
                     override suspend fun location(): LocationSnapshot = g.location.snapshot()
                 }
                 val flow = SosFlow(
-                    lang = g.language, ears = g.ears, mouth = g.tts, sender = g.sender, context = ctx,
+                    lang = g.language, ears = g.ears, mouth = g.mouth, sender = g.sender, context = ctx,
                     clock = Clock { nowNanos() },
                     onState = { g.flow.value = it },
                     onLatency = { l, s -> g.recordLatency(l, s) },

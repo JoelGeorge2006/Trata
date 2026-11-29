@@ -138,6 +138,8 @@ fun BenchScreen() {
         }
         Button(onClick = { runGate() }, enabled = busy == null) { Text("Run 8 s decode gate") }
         if (gate.isNotEmpty()) Text(gate, color = Palette.amber, fontSize = 16.sp)
+        Spacer(Modifier.height(24.dp))
+        ClipRecorder(lang)
         Spacer(Modifier.height(48.dp))
     }
 }

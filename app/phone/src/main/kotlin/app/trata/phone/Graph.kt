@@ -16,6 +16,7 @@ import app.trata.phone.audio.Engines
 import app.trata.phone.audio.MicEars
 import app.trata.phone.data.SettingsStore
 import app.trata.phone.location.LocationStore
+import app.trata.phone.tts.ClipMouth
 import app.trata.phone.tts.TtsMouth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,8 @@ class Graph(context: Context) {
         private set
 
     val tts = TtsMouth(app) { language }
+    /** Stage voice: recorded clips where present, offline TTS for the rest (D18). */
+    val mouth = ClipMouth(app, tts) { language }
     val ears = MicEars(engines, app.getExternalFilesDir("utterances"))
 
     /** Live SOS state for the mirror screen. */
