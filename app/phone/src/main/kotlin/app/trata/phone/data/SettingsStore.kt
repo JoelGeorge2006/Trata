@@ -35,6 +35,16 @@ data class Settings(
     /** The paired case (spec §4: one phone per case, MAC stored at setup). */
     val caseMac: String? = null,
     val caseName: String? = null,
+    // Online mode (online spec §5, app/API.md)
+    val serverUrl: String? = null,
+    /** Device token: valid until logout or revocation, so an SOS is never blocked by a login screen. */
+    val token: String? = null,
+    val userName: String? = null,
+    val userPhone: String? = null,
+    /** Cached from the server at login for offline use (SMS + call target). */
+    val responderPhone: String? = null,
+    /** Listen for "Trata bachao" while armed (spike 1; can be switched off). */
+    val wakeEnabled: Boolean = true,
 )
 
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

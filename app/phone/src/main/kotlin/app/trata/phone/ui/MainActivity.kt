@@ -18,7 +18,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.trata.phone.BuildConfig
+import app.trata.phone.graph
 import app.trata.phone.service.ArmedService
 
 /**
@@ -34,21 +36,26 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Palette.bg, surface = Palette.bg)) {
                 Column(Modifier.fillMaxSize().background(Palette.bg).statusBarsPadding()) {
-                    val tabs = buildList { add("Mirror"); add("Setup"); if (BuildConfig.DEBUG) add("Bench") }
-                    TabRow(selectedTabIndex = tab, containerColor = Palette.bg, contentColor = Color.White) {
-                        tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
-                    }
-                    when (tab) {
-                        0 -> MirrorScreen()
-                        1 -> SetupScreen(this@MainActivity)
-                        else -> BenchScreen()
+                    val settings by graph.settings.flow.collectAsStateWithLifecycle(app.trata.phone.data.Settings(token = "loading"))
+                    if (settings.token == null) {
+                        LoginScreen()
+                    } else {
+                        val tabs = buildList { add("Home"); add("Setup"); if (BuildConfig.DEBUG) add("Bench") }
+                        TabRow(selectedTabIndex = tab, containerColor = Palette.bg, contentColor = Color.White) {
+                            tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+                        }
+                        when (tab) {
+                            0 -> HomeScreen()
+                            1 -> SetupScreen(this@MainActivity)
+                            else -> BenchScreen()
+                        }
                     }
                 }
             }
         }
     }
 
-    /** Volume-down ×3 within 2 s on the mirror = golden-clip fallback (spec §9). Not an SOS trigger. */
+    /** Volume-down ×3 within 2 s on Home = golden-clip fallback (stage, debug). Not an SOS trigger. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (tab == 0 && keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val now = System.currentTimeMillis()

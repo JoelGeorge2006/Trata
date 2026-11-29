@@ -56,6 +56,7 @@ import app.trata.core.flow.ListenSpec
 import app.trata.core.readback.PhraseBook
 import app.trata.phone.data.Settings as TrataSettings
 import app.trata.phone.graph
+import app.trata.phone.online.describe
 import app.trata.phone.service.ArmedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -72,7 +73,8 @@ fun SetupScreen(activity: Activity) {
     val settings by g.settings.flow.collectAsStateWithLifecycle(TrataSettings())
     val armed by g.armed.collectAsStateWithLifecycle()
     val engine by g.engineStatus.collectAsStateWithLifecycle()
-    val lang = settings.language ?: Language.HINDI
+    val wake by g.wake.stats.collectAsStateWithLifecycle()
+    val lang = g.language // online plan: Hindi only
 
     var tick by remember { mutableIntStateOf(0) } // re-evaluate checks after returning from system screens
     LaunchedEffect(Unit) { while (true) { delay(2_000); tick++ } }
@@ -81,47 +83,44 @@ fun SetupScreen(activity: Activity) {
     fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     val mic = remember(tick) { granted(Manifest.permission.RECORD_AUDIO) }
     val loc = remember(tick) { granted(Manifest.permission.ACCESS_FINE_LOCATION) }
+    val call = remember(tick) { granted(Manifest.permission.CALL_PHONE) }
+    val sms = remember(tick) { granted(Manifest.permission.SEND_SMS) }
     val notif = remember(tick) { Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS) }
+    val fullScreen = remember(tick) {
+        Build.VERSION.SDK_INT < 34 || ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+    }
     val battery = remember(tick) { ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName) }
-    val models = remember(tick, lang) { g.engines.modelsPresent(lang) }
+    val models = remember(tick) { g.engines.modelsPresent(lang) }
     var voice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(lang, tick / 5) { voice = g.tts.offlineVoice(lang)?.name }
+    LaunchedEffect(tick / 5) { voice = g.tts.offlineVoice(lang)?.name }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Header("1 · Language")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Language.entries.forEach { l ->
-                FilterChip(
-                    selected = lang == l,
-                    onClick = { scope.launch { g.settings.update { it.copy(language = l) }; if (armed) g.loadEngines() } },
-                    label = { Text(if (l == Language.HINDI) "हिन्दी Hindi" else "தமிழ் Tamil", fontSize = 18.sp) },
-                )
-            }
-        }
+        Header("1 · Account and server")
+        AccountSection(settings)
 
         Header("2 · Checks")
-        Check("Microphone permission", mic)
-        Check("Location permission (GPS works offline)", loc)
+        Check("Microphone", mic)
+        Check("Location (GPS)", loc)
+        Check("Phone calls (auto-dial the responder)", call)
+        Check("SMS (fallback when the server is unreachable)", sms)
         Check("Notifications", notif)
+        Check("Full-screen countdown over the lock screen", fullScreen, if (fullScreen) null else "Tap \"Full-screen permission\" and allow Trata")
         Check("Battery: Unrestricted (Nothing OS kills the service otherwise)", battery)
-        Check("Speech models on phone (${lang.name})", models, if (models) null else "Run app/tools/push_models.sh")
-        Check("Offline TTS voice ${lang.bcp47}", voice != null, voice ?: "Install it: Settings → TTS → Google → Install voice data")
+        Check("Hindi speech model on the phone", models, if (models) null else "Run app/tools/push_models.sh")
+        Check("Hindi TTS voice (status updates)", voice != null, voice ?: "Install it: Settings → TTS → Google → Install voice data")
         val fix = settings.lastFix
         Check(
             "Last-known location", fix != null,
             fix?.let { "%.5f, %.5f · %s".format(it.lat, it.lon, if (it.manual) "MANUAL" else "GPS ${ageText(it.timeMs)}") }
-                ?: "Open near a window to get a GPS fix",
+                ?: "Go near a window to get a GPS fix",
         )
-        val bt = remember(tick) { Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT) }
-        Check("Bluetooth permission (case link)", bt)
         Check("Armed", armed, engine)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 perms.launch(buildList {
                     add(Manifest.permission.RECORD_AUDIO); add(Manifest.permission.ACCESS_FINE_LOCATION)
-                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION); add(Manifest.permission.CALL_PHONE); add(Manifest.permission.SEND_SMS)
                     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                    if (Build.VERSION.SDK_INT >= 31) { add(Manifest.permission.BLUETOOTH_SCAN); add(Manifest.permission.BLUETOOTH_CONNECT) }
                 }.toTypedArray())
             }) { Text("Grant permissions") }
             OutlinedButton(onClick = {
@@ -129,9 +128,10 @@ fun SetupScreen(activity: Activity) {
                     activity.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
                 }.onFailure { activity.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
             }) { Text("Battery exemption") }
-            OutlinedButton(onClick = {
-                runCatching { activity.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
-            }) { Text("TTS settings") }
+            if (Build.VERSION.SDK_INT >= 34 && !fullScreen) OutlinedButton(onClick = {
+                runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))) }
+            }) { Text("Full-screen permission") }
+            OutlinedButton(onClick = { runCatching { activity.startActivity(Intent("com.android.settings.TTS_SETTINGS")) } }) { Text("TTS settings") }
             if (armed) {
                 OutlinedButton(onClick = { ArmedService.send(ctx, ArmedService.ACTION_DISARM) }) { Text("Disarm") }
             } else {
@@ -139,16 +139,97 @@ fun SetupScreen(activity: Activity) {
             }
         }
 
-        Header("3 · Voice medical profile")
+        Header("3 · Microphone test")
+        MicTest()
+
+        Header("4 · Wake phrase \"Trata bachao\"")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = settings.wakeEnabled, onCheckedChange = { on ->
+                scope.launch {
+                    g.settings.update { it.copy(wakeEnabled = on) }
+                    if (!on) g.wake.stop() else if (armed) g.wake.start(g.scope)
+                }
+            })
+            Text("Listen for \"Trata bachao\" / \"Trata ruko\" while armed", color = Palette.text)
+        }
+        val mins = if (wake.since > 0) (System.currentTimeMillis() - wake.since) / 60_000 else 0
+        Text(
+            "Spike counters (${mins} min): speech segments ${wake.segments}, decoded ${wake.decoded}, " +
+                "wake ${wake.wakes}, cancel ${wake.cancels}, avg ASR ${if (wake.decoded > 0) wake.asrMsTotal / wake.decoded else 0} ms" +
+                (if (wake.lastText.isNotEmpty()) "\nlast match: \"${wake.lastText}\"" else ""),
+            color = Palette.dim, fontSize = 13.sp,
+        )
+        OutlinedButton(onClick = { g.wake.resetStats() }) { Text("Reset counters") }
+
+        Header("5 · Voice medical profile")
         ProfileSection(lang, settings.profile)
 
-        Header("4 · Case (BLE)")
-        CaseSection(settings)
-
-        Header("5 · Manual location (only if GPS never got a fix)")
+        Header("6 · Manual location (only if GPS never got a fix)")
         ManualLocation()
         Spacer(Modifier.height(48.dp))
     }
+}
+
+@Composable
+private fun AccountSection(settings: TrataSettings) {
+    val g = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    var url by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl ?: "") }
+    var msg by remember { mutableStateOf("") }
+    Text("${settings.userName ?: "?"} · ${settings.userPhone ?: "?"}", color = Palette.text, fontSize = 18.sp)
+    Check("Responder number (calls + SMS go here)", settings.responderPhone != null, settings.responderPhone ?: "Refresh with internet")
+    OutlinedTextField(url, { url = it.trim() }, label = { Text("Server URL (changes when the temporary tunnel restarts)") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            scope.launch {
+                g.settings.update { it.copy(serverUrl = url.trimEnd('/')) }
+                val r = g.api.me()
+                msg = if (r is app.trata.core.online.ApiResult.Ok) {
+                    g.settings.update { it.copy(responderPhone = r.value.responderPhone, userName = r.value.user.name, userPhone = r.value.user.phone) }
+                    "Connected ✓ · responder ${r.value.responderPhone ?: "not set on server"}"
+                } else "Saved. " + r.describe()
+            }
+        }) { Text("Save + test") }
+        OutlinedButton(onClick = {
+            scope.launch {
+                g.api.logout()
+                g.settings.update { it.copy(token = null, userName = null, userPhone = null) }
+            }
+        }) { Text("Log out") }
+    }
+    if (msg.isNotEmpty()) Text(msg, color = Palette.text)
+}
+
+@Composable
+private fun MicTest() {
+    val g = LocalContext.current.graph
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Button(enabled = !busy, onClick = {
+        busy = true
+        scope.launch {
+            try {
+                msg = "Loading speech model…"
+                val err = withContext(Dispatchers.Default) { g.engines.ensureLoaded(g.language) }
+                if (err != null) { msg = err; return@launch }
+                g.wake.stop()
+                msg = "Speak now, e.g. \"बचाओ, बिल्डिंग गिर गई, हम तीन लोग हैं\""
+                val rec = g.ears.recordUtterance(ListenSpec(noSpeechTimeoutMs = 6_000, maxSpeechMs = 12_000))
+                if (rec == null) { msg = "Didn't hear anything. Check the microphone."; return@launch }
+                val t0 = System.nanoTime()
+                val text = withContext(Dispatchers.Default) { g.engines.transcribe(rec.first) } ?: ""
+                val ms = (System.nanoTime() - t0) / 1_000_000
+                val e = Extractor(g.language).extract(text)
+                msg = "\"$text\"\n→ ${e.crisis ?: "?"}, ${e.headcount} people, ${e.injured ?: "?"} injured, floor ${e.floor ?: "?"} · ASR $ms ms"
+            } finally {
+                busy = false
+                if (g.armed.value && g.settings.get().wakeEnabled) g.wake.start(g.scope)
+            }
+        }
+    }) { Text(if (busy) "Listening…" else "Test microphone + recognition") }
+    if (msg.isNotEmpty()) Text(msg, color = Palette.text, fontSize = 16.sp)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -208,6 +289,10 @@ private fun ProfileSection(lang: Language, saved: MedicalProfile?) {
         scope.launch {
             g.settings.update { it.copy(profile = draft) }
             status = "Saved."
+            if (g.settings.get().token != null) {
+                val r = g.api.putProfile(app.trata.core.online.ApiEnums.profile(draft))
+                status = "Saved" + if (r is app.trata.core.online.ApiResult.Ok) " · sent to server ✓" else " on the phone (server: ${r.describe()})"
+            }
             // Spec §5.7: the profile is written to the case as a PROFILE packet (cached there, not radioed at setup).
             if (g.settings.get().caseMac != null) {
                 val r = g.sender.send(app.trata.core.alert.TrataAlert(), app.trata.core.alert.SendKind.PROFILE, draft)

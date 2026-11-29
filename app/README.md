@@ -1,84 +1,95 @@
-# Trata phone app
+# Trata phone app (online-first)
 
-Offline, voice-first SOS for the victim's phone. The victim speaks Hindi or Tamil. The app extracts fixed fields, reads them back, and sends them as a 16-byte packet. Phase 1 uses `LogSender`; BLE to the case comes next.
+The victim says **"Trata bachao"**, or taps SOS. A 10 s countdown starts, which can be cancelled with **"Trata ruko"**, the Cancel button, or nothing at all. A power press skips the countdown. Then:
 
-No network permission. The app works in airplane mode.
+1. The phone asks "बोलिए, क्या हुआ?" and records.
+2. It recognises the Hindi on the phone and extracts the fields.
+3. It **uploads the SOS (≤ 5 s)**, falls back to **SMS** if there's no reply, and **calls the responder**.
+4. After the call, it speaks the status updates in Hindi.
 
-- Plan: [`PLAN.md`](PLAN.md). Spec: [`../.plans/trata-v1-spec.md`](../.plans/trata-v1-spec.md) §5.
-- Benchmark: [`BENCHMARK.md`](BENCHMARK.md).
+Speech recognition runs on the phone. No audio leaves the phone, and no cloud AI is used.
+
+| | |
+|---|---|
+| Plan | [`PLAN.md`](PLAN.md) and [`../.plans/phone-app-online-spec.md`](../.plans/phone-app-online-spec.md) |
+| Server contract | [`API.md`](API.md): a draft for base-station review |
+| Benchmark | [`BENCHMARK.md`](BENCHMARK.md) |
+| Phase 2 | Airplane mode / BLE / LoRa. The offline v1 code (PR #5) is still here and dormant |
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `core/` | Pure Kotlin/JVM: `TrataAlert`, `AlertSender`/`LogSender`, extraction, urgency, read-back, the SOS flow, and the `TrataAlert → packet` mapper (uses `packet/kotlin` via `srcDir`). All tested on the laptop. |
-| `phone/` | Android app: armed foreground service, mic + Silero VAD + IndicConformer (sherpa-onnx), offline TTS, location, the mirror/setup/bench screens. |
-| `tools/` | `fetch_models.sh` (laptop, once) and `push_models.sh` (to the phone over adb). |
+| `core/` | Pure Kotlin, tested on the JVM: Hindi extraction, urgency, the online SOS flow, the activation state machine (spec §2), the SMS format, the API models. Also v1: read-back, BLE STATUS, the packet mapper. |
+| `phone/` | Android app. Armed foreground service with wake listener, countdown, mic + VAD + IndicConformer, upload / SMS / call, and an outbox that retries and polls status. Screens: Login, Home, Setup, Countdown, Bench (debug). |
+| `tools/` | `fetch_models.sh` and `push_models.sh` (models), and `mock_server.py` (a mock of API.md for testing without `base/`) |
 
 ## Build
 
-Requirements: JDK 17 and the Android SDK (platform 36, build-tools 36). `app/local.properties` must point at the SDK, for example `sdk.dir=/opt/homebrew/share/android-commandlinetools`.
+Requirements: JDK 17 and the Android SDK (platform 36). `app/local.properties` contains `sdk.dir=…`.
 
 ```sh
 cd app
-./gradlew :core:test              # 120+ JVM tests: extraction (≥30 per language), flow, mapper vs packet vectors
-./gradlew :phone:assembleDebug    # → phone/build/outputs/apk/debug/phone-debug.apk (arm64-v8a)
+./gradlew :core:test              # JVM tests
+./gradlew :phone:assembleDebug    # phone/build/outputs/apk/debug/phone-debug.apk (arm64-v8a)
 ```
 
-The first build downloads the sherpa-onnx AAR (52 MB) from the k2-fsa GitHub release and checks its SHA-256. This is build time only: the app never downloads anything.
+The debug build allows plain `http://` so it can reach a laptop on the same Wi-Fi. Release builds are HTTPS-only (the tunnel).
 
 ## Install on the phone (CMF Phone 2 Pro)
 
-1. Turn on USB debugging: Settings → About phone → tap the build number 7×, then Settings → System → Developer options → USB debugging. Plug in the phone and **accept the "Allow USB debugging" prompt**.
-2. Fetch the models (laptop, once, ~280 MB, checksums verified), install the APK, then push the models:
+1. **USB debugging:** Developer options → USB debugging. Plug in the phone and **accept the prompt** on it.
+2. **Install and load the model:**
    ```sh
-   app/tools/fetch_models.sh
+   app/tools/fetch_models.sh hi
    adb install -r app/phone/build/outputs/apk/debug/phone-debug.apk
    app/tools/push_models.sh
    ```
-   The app must be installed before the push, because `push_models.sh` writes into `/sdcard/Android/data/app.trata/files/`.
-3. Check the offline TTS voices: Settings → System → Languages → Text-to-speech → Google → Install voice data → install **Hindi (India)** and **Tamil (India)**.
-4. Open **Trata → Setup**:
-   - pick the language
-   - tap **Grant permissions** (microphone, location, notifications)
-   - tap **Battery exemption** and choose *Allow*. Nothing OS otherwise kills the service.
-   - tap **Arm Trata**. A "Trata armed" notification appears.
+   `fetch_models.sh` downloads ~140 MB once, with checksums verified. The app must be installed before `push_models.sh`.
+3. **Hindi TTS voice:** Settings → Text-to-speech → Google → Install voice data → **Hindi (India)**.
+4. **Start a server.** Either the real one in `base/` (`docker compose up`, once base-station ships it) or the mock:
+   ```sh
+   python3 app/tools/mock_server.py --port 8000 --responder +91XXXXXXXXXX   # a TEAM phone, never 112/100/101/102/108
+   ```
+   - Phone on the same Wi-Fi: server URL `http://<laptop-ip>:8000`.
+   - Phone on mobile data: put a tunnel in front of the server (`cloudflared tunnel --url http://localhost:8000`) and use its `https://…trycloudflare.com` URL.
+5. **In the app:**
+   - Create an account (server URL, phone, password).
+   - Go to **Setup**: tap **Grant permissions** (mic, location, call, SMS, notifications), **Battery exemption**, and **Full-screen permission** (Android 14).
+   - Tap **Arm Trata**.
 
-   Every check should show ✓. For "Last-known location", go near a window for a GPS fix (GPS works in airplane mode), or enter coordinates under step 4 of the Setup screen.
-5. Optional: record the voice medical profile under step 3 of the Setup screen. The demo profile is "मुझे शुगर है, इंसुलिन लेता हूँ, ब्लड ग्रुप O पॉज़िटिव", which gives diabetic/insulin and O+.
+   Every check should show ✓, and "Responder number" should show the team phone.
 
-## Use
+## Test (online spec §9, app side)
 
-- **SOS:** tap the big SOS button (Mirror tab), tap *SOS* in the notification, or press the power button 3× within 2 s (best effort, works with the screen off).
-- The phone says "बोलिए, क्या हुआ?" / "சொல்லுங்க, என்ன ஆச்சு?". Speak. It sends the SOS immediately and reads back the fields: "तीन लोग, एक घायल, तीसरी मंज़िल, सही?".
-- Then answer:
-  - **haan / aamaa / yes** → `SOS_CONFIRMED`
-  - **nahi / illai / no** → "फिर से बोलिए": speak again, and it sends a new SOS and reads back once more
-  - **5 s of silence** → keeps what was sent
-- **Golden clip (stage fallback):** on the Mirror tab, press volume-down 3× in 2 s. It runs `files/golden/<hi|ta>.wav` through the same pipeline. Create it from the Bench tab ("Use as golden clip" on H0/T0), or push your own 16-bit WAV:
-  ```sh
-  adb push hi.wav /sdcard/Android/data/app.trata/files/golden/hi.wav
-  ```
+| Step | Do this | Expect |
+|---|---|---|
+| 2 | Home → SOS, let the countdown run, say nothing | The mock prints `NEW SOS … transcript=None`; the team phone rings |
+| 3 | Setup → **Test microphone**, say the demo sentence | `collapse, 3 people, 1 injured, floor 3` |
+| 3 | Home → SOS, then say "बचाओ! बिल्डिंग गिर गई, हम तीन लोग हैं, माँ घायल है, तीसरी मंज़िल" | The mock shows `collapse 3/1/3`, `urgency critical` if the profile has diabetic/insulin |
+| 4 | Stop the mock server, then trigger an SOS | An SMS arrives on the team phone (`TRATA SOS … CRIT collapse P3 I1 F3 …`), then the call; restart the server and the SOS uploads by itself |
+| 5 | Screen off and locked: say "Trata bachao" → "Trata ruko" | The countdown appears, then cancels; nothing is sent |
+| 5 | Locked: "Trata bachao", then press power | The SOS starts at once |
+| 6 | After the call: `curl -X POST localhost:8000/mock/ack/<first 6 chars> -d '{"eta_min":15,"instruction":1}'` | The phone says "…मदद आ रही है…, 15 मिनट में, …" |
+| 6 | Home → **I am safe** | The mock prints `USER REPORTS SAFE` |
 
-## Logs and data (adb pull)
+**Spike 1 (wake phrase):** leave the phone armed for 30 min next to speech or TV, then read the counters on the Setup tab (wake count = false triggers). Then try 20 "Trata bachao" and count the misses. Every matched text is logged in `wake.log`.
 
-| File in `/sdcard/Android/data/app.trata/files/` | Content |
+## Files on the phone (`/sdcard/Android/data/app.trata/files/`)
+
+| File | Content |
 |---|---|
-| `sent.log` | Every alert + packet hex (`LogSender`) |
-| `latency.csv` | Per SOS: audio, ASR, extraction, **end of speech → read-back** |
-| `bench.csv` | Bench tab results (word accuracy, fields, decode ms, gate) |
-| `utterances/*.wav` + `.txt` | Every utterance and its transcript: feed the misspellings back into `core` tests |
+| `wake.log` | Every wake/cancel match with its recognised text |
+| `utterances/*.wav, .txt` | Every SOS recording and its transcript (local only, never uploaded) |
+| `bench.csv` | Bench tab results |
 
-Logcat: `adb logcat -s Trata/Send Trata/Service Trata/Mic Trata/Engines Trata/TTS`.
+SOS records are app-private JSON (`files/sos/`). The outbox retries them until they upload.
 
 ## Models
 
 | File | Source | Size |
 |---|---|---|
-| `silero_vad.onnx` (v5) | k2-fsa/sherpa-onnx `asr-models` release | 2.3 MB |
-| `hi/model.int8.onnx`, `hi/tokens.txt` | [`daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8`](https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8) @ `a8ffc13` | 137.5 MB |
-| `ta/model.int8.onnx`, `ta/tokens.txt` | [`csndhanasekar/sherpa-onnx-indicconformer-ta-int8`](https://huggingface.co/csndhanasekar/sherpa-onnx-indicconformer-ta-int8) @ `a41ba03` | 137.6 MB |
+| `silero_vad.onnx` (v5) | k2-fsa/sherpa-onnx release | 2.3 MB |
+| `hi/model.int8.onnx`, `hi/tokens.txt` | [`daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8`](https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8) @ `a8ffc13`: a community int8 CTC export of AI4Bharat's MIT IndicConformer Hindi | 137.5 MB |
 
-Both ASR models are community int8 CTC exports of AI4Bharat's MIT-licensed IndicConformer checkpoints (`ai4bharat/indicconformer_stt_{hi,ta}_hybrid_ctc_rnnt_large`). Their model cards describe the conversion: the CTC head only, restricted to the language's 256 tokens, with dynamic int8 quantisation. The official checkpoints are gated on Hugging Face and no official sherpa-onnx export exists. To use your own export, replace the files in `app/models/<lang>/`.
-
-Only the setup language is loaded, once, when the service is armed.
+**API keys:** none. The only optional external secret is the Cloudflare tunnel token, which is server side.

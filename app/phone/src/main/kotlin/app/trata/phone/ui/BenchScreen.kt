@@ -50,7 +50,7 @@ fun BenchScreen() {
     val g = ctx.graph
     val scope = rememberCoroutineScope()
     val settings by g.settings.flow.collectAsStateWithLifecycle(Settings())
-    val lang = settings.language ?: Language.HINDI
+    val lang = g.language // online plan: Hindi only
     val dir = remember { ctx.getExternalFilesDir("bench")!! }
     val csv = remember { File(ctx.getExternalFilesDir(null), "bench.csv") }
     val results = remember { mutableStateMapOf<String, String>() }

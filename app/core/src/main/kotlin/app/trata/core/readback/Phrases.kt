@@ -126,7 +126,8 @@ object PhraseBook {
         Keys.SMS_SENT to "इंटरनेट नहीं मिला। SMS भेज दिया गया है।",
         Keys.CLOSED to "बचाव दल ने आपका SOS बंद कर दिया है।",
         Keys.SAFE_NOTED to "ठीक है, बचाव दल को बता दिया कि आप सुरक्षित हैं।",
-        Keys.COUNTDOWN to "दस सेकंड में मदद बुलाई जाएगी। रोकने के लिए बोलिए: त्राता रुको।",
+        // Must NOT contain "त्राता रुको": the wake listener would hear the phone cancel itself.
+        Keys.COUNTDOWN to "दस सेकंड में मदद बुलाई जाएगी।",
         Keys.CANCELLED to "रोक दिया गया।",
         Keys.instr(1) to "मदद आ रही है। जहां हैं वहीं रहिए।",
         Keys.instr(2) to "बचाव दल की आवाज़ सुनें तो पाइप या दीवार पर ठोकिए।",
