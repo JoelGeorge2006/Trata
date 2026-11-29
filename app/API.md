@@ -224,6 +224,20 @@ TRATA SOS 6f1c2a CRIT collapse P3 I1 F3 DIAB 14:03 maps.google.com/?q=12.97160,7
 | `14:03` | Phone local time |
 | link | A Google Maps link with 5 decimals. `LOC?` if there was never a fix, with ` (manual)` appended if the location was typed in. |
 
+## SMS replies (base station → phone, mobile network but no internet)
+
+When the SOS arrived by SMS, the base station answers by SMS to the sender. The phone's SMS receiver turns each reply into the same status object as `GET /api/sos/{id}/status`, so it speaks the same Hindi phrases. ASCII, at most 160 characters. The text after the codes is for humans and is ignored.
+
+```
+TRATA RCVD 6f1c2a Rescue team got your SOS. Stay where you are.          → state open          → "received"
+TRATA ACK 6f1c2a ETA15 I1 Rescue team acknowledged. ETA 15 min. ...      → state acknowledged  → ack + ETA + instruction
+TRATA CLOSED 6f1c2a resolved                                             → state closed        → "closed"
+```
+
+- `ETA?` means no ETA. `I0`–`I8` are the instruction codes.
+- `RCVD` is sent automatically on the first copy of an SOS. A retried copy gets no second reply.
+- A reply never reopens a closed SOS.
+
 ## Not in v1
 
 - Audio upload.
