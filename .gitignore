@@ -1,0 +1,15 @@
+# build outputs
+packet/build/
+**/build/
+.gradle/
+.kotlin/
+
+# python
+__pycache__/
+*.egg-info/
+.venv/
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/

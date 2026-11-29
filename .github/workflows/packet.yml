@@ -1,0 +1,29 @@
+name: packet
+
+on:
+  push:
+    paths: ["packet/**", ".github/workflows/packet.yml"]
+  pull_request:
+    paths: ["packet/**", ".github/workflows/packet.yml"]
+
+jobs:
+  vectors:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install 32-bit toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: Vectors up to date + Python + C (ASan/UBSan) + Kotlin
+        run: make -C packet test
+      - name: C 32-bit (ESP32 word size)
+        run: make -C packet test-c32
