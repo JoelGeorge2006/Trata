@@ -40,6 +40,12 @@ object Keys {
     const val BATTERY_LOW = "battery_low"
     const val NOT_DELIVERED = "not_delivered"
     const val PROFILE_SAVED = "profile_saved"
+    // Online flow (online spec §3)
+    const val SMS_SENT = "sms_sent"
+    const val CLOSED = "closed"
+    const val SAFE_NOTED = "safe_noted"
+    const val COUNTDOWN = "countdown"
+    const val CANCELLED = "cancelled"
     fun num(n: Int) = "num_$n"
     fun ord(n: Int) = "ord_$n"
     fun instr(n: Int) = "instr_$n"
@@ -117,6 +123,11 @@ object PhraseBook {
         Keys.BATTERY_LOW to "केस की बैटरी कम है।",
         Keys.NOT_DELIVERED to "संदेश अभी नहीं पहुंचा। आपका केस मदद के लिए बुलाता रहेगा।",
         Keys.PROFILE_SAVED to "प्रोफ़ाइल सेव हो गई।",
+        Keys.SMS_SENT to "इंटरनेट नहीं मिला। SMS भेज दिया गया है।",
+        Keys.CLOSED to "बचाव दल ने आपका SOS बंद कर दिया है।",
+        Keys.SAFE_NOTED to "ठीक है, बचाव दल को बता दिया कि आप सुरक्षित हैं।",
+        Keys.COUNTDOWN to "दस सेकंड में मदद बुलाई जाएगी। रोकने के लिए बोलिए: त्राता रुको।",
+        Keys.CANCELLED to "रोक दिया गया।",
         Keys.instr(1) to "मदद आ रही है। जहां हैं वहीं रहिए।",
         Keys.instr(2) to "बचाव दल की आवाज़ सुनें तो पाइप या दीवार पर ठोकिए।",
         Keys.instr(3) to "नाक और मुंह कपड़े से ढकिए।",
