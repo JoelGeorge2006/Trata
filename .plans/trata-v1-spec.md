@@ -34,13 +34,13 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 | D10 | ACK body | Ack level, ETA in minutes, instruction code, acked type. |
 | D11 | Encoding | **Big-endian.** Bitfields MSB-first. CRC-8/SMBUS (poly 0x07, init 0x00, no reflection, no xorout). |
 | D12 | Crisis codes | India disaster set (§2.5). |
-| D13 | Urgency | Deterministic rule score computed on the phone (§5.6). The base never rewrites it on the wire. |
+| D13 | Urgency | Deterministic rule score computed on the phone (§5.6), from the transcript and profile only: **no loudness or speech-rate signal** (re-confirmed 2026-11-29). The base never rewrites it on the wire. |
 | D14 | BLE | One service with 3 characteristics (TX, STATUS, CONTROL), 10 s heartbeat, phone considered dead after 30 s. Just Works bonding. |
 | D15 | Phone dead (demo) | A 2 s long-press on the case button forces beacon mode with `phone_alive=0` and ignores BLE. On stage, the presenter also force-stops the app. |
 | D16 | ASR | AI4Bharat IndicConformer through sherpa-onnx, one model per language (offline CTC, **not streaming**). |
 | D17 | Language | Chosen once at profile setup and used for ASR, extraction and read-back. |
-| D18 | Phone TTS | Pre-recorded WAV clips concatenated from a fixed vocabulary. |
-| D19 | Confirmation | Send first, correct after. "Haan" sends SOS_CONFIRMED. "Nahin" re-asks and re-sends. Silence keeps what was sent. |
+| D18 | Phone TTS | **Stage:** pre-recorded WAV clips concatenated from a fixed vocabulary. **Build order:** Android offline TTS first, behind a `Speaker` interface; clips recorded by T+16 and swapped in for the demo; TTS remains the fallback for any missing clip (amended 2026-11-29). |
+| D19 | Confirmation | Send first, correct after. "Haan" sends SOS_CONFIRMED. "Nahin" re-asks and re-sends. 5 s of silence keeps what was sent. **No follow-up questions** for missing fields (amended 2026-11-29: timeout 8 s → 5 s). |
 | D20 | Confirmed flag | Type code 5 `SOS_CONFIRMED`, same body as SOS. |
 | D21 | Headcount | Explicit number if spoken, else 1 (speaker) + distinct family mentions. |
 | D22 | Floor | Spoken floor wins. Barometer is a fallback in beacon mode only, and is cut if drift exceeds ±1 floor. |
@@ -344,7 +344,7 @@ Case button:
 Then, per D19:
 - **Yes:** send SOS_CONFIRMED (same fields).
 - **No:** play "please say it again", record once more, re-extract, send a new SOS, and run the read-back again (at most 1 correction loop).
-- **Silence for 8 s:** keep what was sent.
+- **Silence for 5 s:** keep what was sent. (The same 5 s silence timeout applies everywhere in the flow. There are no follow-up questions for missing fields.)
 
 After an SOS, the app sends the PROFILE (if one exists) right after it.
 
@@ -364,7 +364,9 @@ The mirror screen (demo only) shows the live state: transcript, extracted fields
   - maps ASCII digits and Devanagari/Tamil digits to integers
   - lowercases any Latin text (code-mixed words such as "building" or "floor")
 
-### 5.4 Read-back TTS (pre-recorded clips)
+### 5.4 Read-back TTS (pre-recorded clips for stage; Android offline TTS first)
+
+- **Build order (D18):** implement read-back with Android `TextToSpeech` using an explicitly offline `hi-IN` / `ta-IN` voice (`isNetworkConnectionRequired == false`), behind a `Speaker` interface. A clip player implements the same interface and replaces TTS for the demo once clips exist (target T+16). If a clip is missing, that phrase falls back to TTS.
 
 - Clips are 16 kHz mono WAVs per language, recorded by a native speaker in one quiet session. Target: **≈70 clips per language**:
   - cardinal numbers 0–14
@@ -717,7 +719,7 @@ Merge after CP3.
 
 ## 12. Open items (need an owner before T+3)
 
-1. The demo phone model and RAM. This determines whether the ASR gate is realistic.
+1. ~~Demo phone~~ **Resolved: a flagship (8 GB+ RAM).** IndicConformer int8 is expected to pass the T+7 gate. The exact model is still to be named for the pre-demo checklist.
 2. LiPo capacity in mAh, for the battery claim.
 3. ~~Demo city~~ **Resolved: Bengaluru.** §2.8 vectors use 12.9716 N, 77.5946 E. Swap in the exact venue coordinate if needed and regenerate the vectors before CP0.
 4. A native Tamil speaker to record clips and check the Tamil vocabulary in §5.5. The Hindi vocabulary also needs a native check.
