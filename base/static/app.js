@@ -1,0 +1,277 @@
+// Trata base dashboard. Vanilla JS, no build step, no network beyond this laptop.
+"use strict";
+
+const UI = {
+  en: { base: "Base station", mute: "Mute", unmute: "Unmute", queue: "Alert queue", empty: "No alerts yet. Waiting for packets…",
+        serial: "Serial log", confirmed: "✓ victim confirmed", life: "🫀 Signs of life", nolife: "no signs of life",
+        heard: "last heard", ago: "ago", eta: "ETA", min: "min", send: "Send rescue ACK", clear: "Stop ACK",
+        notSent: "Rescue ACK not sent", sent: "Queued – rides on the next packet…", delivered: "✓ Rescue ACK delivered",
+        cleared: "Rescue ACK stopped", received: "Board auto-ACK (received) ✓", board: "board", connected: "connected",
+        disconnected: "disconnected", live: "live", offline: "dashboard offline", basePin: "Base station" },
+  hi: { base: "बेस स्टेशन", mute: "आवाज़ बंद", unmute: "आवाज़ चालू", queue: "अलर्ट कतार", empty: "अभी कोई अलर्ट नहीं। पैकेट का इंतज़ार…",
+        serial: "सीरियल लॉग", confirmed: "✓ पीड़ित ने पुष्टि की", life: "🫀 जीवन के संकेत", nolife: "जीवन के संकेत नहीं",
+        heard: "आख़िरी बार सुना", ago: "पहले", eta: "पहुँचने का समय", min: "मिनट", send: "बचाव ACK भेजें", clear: "ACK रोकें",
+        notSent: "बचाव ACK नहीं भेजा", sent: "कतार में – अगले पैकेट पर जाएगा…", delivered: "✓ बचाव ACK पहुँचा",
+        cleared: "बचाव ACK रोका", received: "बोर्ड ने स्वतः ACK किया ✓", board: "बोर्ड", connected: "जुड़ा",
+        disconnected: "कटा हुआ", live: "लाइव", offline: "डैशबोर्ड ऑफ़लाइन", basePin: "बेस स्टेशन" },
+};
+const URG_COLOR = { 3: "#c8102e", 2: "#e06c00", 1: "#2f7d32", 0: "#6b7280" };
+
+let lang = localStorage.getItem("trata.lang") === "hi" ? "hi" : "en";
+let state = null;
+let serverOffset = 0;          // server clock - browser clock
+const cards = new Map();       // device_id -> {el, refs}
+const pins = new Map();        // device_id -> marker
+const seenUpdate = new Map();  // device_id -> last_seen (for flash)
+let baseMarker = null;
+let firstFit = false;
+
+const $ = (id) => document.getElementById(id);
+const t = (k) => UI[lang][k];
+const L10n = (obj) => (obj ? obj[lang] || obj.en : "");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---- map -------------------------------------------------------------------
+const map = L.map("map", { minZoom: 10, maxZoom: 17, zoomControl: true }).setView([12.9716, 77.5946], 13);
+map.setMaxBounds([[12.70, 77.25], [13.30, 77.95]]);
+let tileLayer = null;
+function ensureTiles(available) {
+  if (tileLayer || !available) return;
+  tileLayer = protomapsL.leafletLayer({
+    url: "/tiles/{z}/{x}/{y}.mvt", flavor: "light", lang: "en", maxDataZoom: 15,
+    attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> contributors · Protomaps',
+  });
+  tileLayer.addTo(map);
+}
+map.attributionControl.setPrefix("Leaflet");
+
+function pinFor(v, idx) {
+  let { lat, lon } = v.location;
+  if (!v.location.known) {
+    // unknown locations sit at the base; fan them out a little so each stays clickable
+    const a = (idx * 2 * Math.PI) / 8, r = 0.0012 * (1 + Math.floor(idx / 8));
+    lat += r * Math.sin(a); lon += r * Math.cos(a);
+  }
+  return [lat, lon];
+}
+
+function renderMap(victims) {
+  if (state && !baseMarker) {
+    baseMarker = L.marker([state.base.lat, state.base.lon], {
+      icon: L.divIcon({ className: "", html: '<div class="base-pin"></div>', iconSize: [16, 16] }),
+      title: t("basePin"), zIndexOffset: -1000,
+    }).addTo(map).bindTooltip(t("basePin"));
+  }
+  const keep = new Set();
+  let unknownIdx = 0;
+  for (const v of victims) {
+    keep.add(v.device_id);
+    const pos = pinFor(v, v.location.known ? 0 : unknownIdx++);
+    const color = URG_COLOR[v.urgency] || URG_COLOR[0];
+    let m = pins.get(v.device_id);
+    const style = { radius: v.urgency === 3 ? 11 : 9, color: v.location.known ? "#fff" : "#7d0d1c",
+                    weight: v.location.known ? 2 : 3, dashArray: v.location.known ? null : "3 3",
+                    fillColor: color, fillOpacity: v.status.code === "signal_lost" ? 0.45 : 0.95 };
+    if (!m) {
+      m = L.circleMarker(pos, style).addTo(map);
+      m.on("click", () => { const c = cards.get(v.device_id); if (c) c.el.scrollIntoView({ behavior: "smooth", block: "center" }); });
+      pins.set(v.device_id, m);
+    } else {
+      m.setLatLng(pos); m.setStyle(style);
+    }
+    const label = `${esc(L10n(v.crisis_label))} · ${esc(v.dev_hex)}` +
+      (v.location.known ? "" : ` · <b>${esc(L10n(v.location.badge))}</b>`);
+    m.bindTooltip(label, { direction: "top", offset: [0, -8] });
+  }
+  for (const [id, m] of pins) if (!keep.has(id)) { map.removeLayer(m); pins.delete(id); }
+  if (!firstFit && victims.length) {
+    firstFit = true;
+    const known = victims.filter((v) => v.location.known);
+    if (known.length === 1) map.setView([known[0].location.lat, known[0].location.lon], 15);
+    else if (known.length > 1) map.fitBounds(known.map((v) => [v.location.lat, v.location.lon]), { padding: [40, 40], maxZoom: 15 });
+  }
+}
+
+// ---- cards -----------------------------------------------------------------
+function ago(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 60) return lang === "hi" ? `${sec} सेकंड` : `${sec}s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return lang === "hi" ? `${m} मिनट` : `${m}m`;
+  return lang === "hi" ? `${Math.floor(m / 60)} घंटे ${m % 60} मिनट` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function instrOptions(selected) {
+  const ins = (state && state.instructions) || {};
+  return Object.keys(ins).map((k) => `<option value="${k}"${String(selected) === k ? " selected" : ""}>${k} · ${esc(L10n(ins[k]))}</option>`).join("");
+}
+
+function makeCard(v) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <div class="row1"><span class="urg"></span><span class="crisis"></span><span class="dev"></span>
+      <span class="confirmed" hidden></span></div>
+    <div class="counts"></div>
+    <div class="med" hidden></div>
+    <div class="status"><span class="st"></span><span class="life"></span><span class="badge-loc" hidden></span></div>
+    <div class="meta"></div>
+    <div class="ackp">
+      <label><span class="l-eta"></span> <input type="number" min="0" max="254" value="15" class="eta"> <span class="l-min"></span></label>
+      <select class="instr">${instrOptions(1)}</select>
+      <button class="send"></button><button class="clr" hidden></button>
+      <span class="ackstate"></span>
+    </div>`;
+  const q = (s) => el.querySelector(s);
+  const refs = { urg: q(".urg"), crisis: q(".crisis"), dev: q(".dev"), confirmed: q(".confirmed"), counts: q(".counts"),
+                 med: q(".med"), st: q(".st"), life: q(".life"), badge: q(".badge-loc"), meta: q(".meta"),
+                 eta: q(".eta"), instr: q(".instr"), send: q(".send"), clr: q(".clr"), ackstate: q(".ackstate"),
+                 leta: q(".l-eta"), lmin: q(".l-min"), error: null, instrLang: lang };
+  refs.instr.addEventListener("click", (e) => e.stopPropagation());
+  refs.send.addEventListener("click", () => sendAck(v.device_id, refs));
+  refs.clr.addEventListener("click", () => clearAck(v.device_id, refs));
+  el.addEventListener("click", (e) => {
+    if (e.target.closest(".ackp")) return;
+    const m = pins.get(v.device_id); if (m) { map.panTo(m.getLatLng()); m.openTooltip(); }
+  });
+  return { el, refs };
+}
+
+function updateCard(c, v, now) {
+  const r = c.refs;
+  c.el.className = `card u${v.urgency}` + (v.status.code === "signal_lost" ? " lost" : "");
+  r.urg.textContent = L10n(v.urgency_label);
+  r.crisis.textContent = L10n(v.crisis_label);
+  r.dev.textContent = v.dev_hex;
+  r.confirmed.hidden = !v.confirmed; r.confirmed.textContent = t("confirmed");
+  r.counts.textContent = L10n(v.counts_line);
+  r.med.hidden = !v.med_line; r.med.textContent = v.med_line ? L10n(v.med_line) : "";
+  r.st.className = `st ${v.status.code}`; r.st.textContent = L10n(v.status);
+  r.life.className = v.signs_of_life ? "life" : "life off";
+  r.life.textContent = v.signs_of_life ? t("life") : t("nolife");
+  r.badge.hidden = v.location.known; r.badge.textContent = v.location.known ? "" : L10n(v.location.badge);
+  const heard = now - v.last_seen;
+  const radio = (v.rssi == null ? "RSSI ?" : `RSSI ${v.rssi} dBm`) + " · " + (v.snr == null ? "SNR ?" : `SNR ${v.snr} dB`);
+  r.meta.textContent = `${radio} · ${t("heard")} ${ago(heard)} ${t("ago")}` +
+    (v.location.known ? ` · ${L10n(v.location.age)}` : "");
+  r.leta.textContent = t("eta"); r.lmin.textContent = t("min");
+  r.send.textContent = t("send"); r.clr.textContent = t("clear");
+  if (r.instrLang !== lang) { const sel = r.instr.value; r.instr.innerHTML = instrOptions(sel); r.instrLang = lang; }
+  const a = v.ack;
+  r.clr.hidden = !(a.state === "sent" || a.state === "delivered");
+  let txt = t("notSent"), cls = "ackstate";
+  if (a.state === "sent") { txt = t("sent"); cls += " sent"; }
+  else if (a.state === "delivered") { txt = t("delivered") + (a.eta != null ? ` · ${t("eta")} ${a.eta} ${t("min")}` : ""); cls += " delivered"; }
+  else if (a.state === "cleared") { txt = t("cleared"); }
+  else if (a.received) { txt = t("received"); }
+  if (r.error) { txt = r.error; cls = "ackstate err"; }
+  r.ackstate.className = cls; r.ackstate.textContent = txt;
+}
+
+function renderQueue() {
+  if (!state) return;
+  const now = Date.now() / 1000 + serverOffset;
+  const victims = state.victims;
+  $("count").textContent = victims.length;
+  $("empty").hidden = victims.length > 0;
+  const queue = $("queue");
+  const keep = new Set();
+  victims.forEach((v, i) => {
+    keep.add(v.device_id);
+    let c = cards.get(v.device_id);
+    if (!c) { c = makeCard(v); cards.set(v.device_id, c); }
+    updateCard(c, v, now);
+    if (queue.children[i] !== c.el) queue.insertBefore(c.el, queue.children[i] || null);
+    const prev = seenUpdate.get(v.device_id);
+    if (prev !== undefined && prev !== v.last_seen) { c.el.classList.remove("flash"); void c.el.offsetWidth; c.el.classList.add("flash"); }
+    seenUpdate.set(v.device_id, v.last_seen);
+  });
+  for (const [id, c] of cards) if (!keep.has(id)) { c.el.remove(); cards.delete(id); }
+}
+
+function renderHeader() {
+  if (!state) return;
+  const b = state.board;
+  const el = $("board");
+  const hello = b.fw ? ` · fw ${b.fw} · sf ${b.sf}` : "";
+  el.textContent = `${t("board")}: ${b.connected ? t("connected") : t("disconnected")}${hello}`;
+  el.className = "tag " + (b.connected ? "good" : "bad");
+  $("simtag").hidden = !(state.dev && b.fw && String(b.fw).startsWith("sim"));
+  const m = $("mute");
+  m.classList.toggle("muted", state.speech.muted);
+  m.innerHTML = state.speech.muted ? `🔇 ${esc(t("unmute"))}` : `🔊 ${esc(t("mute"))}`;
+  m.title = `speech: ${state.speech.backend}, voice ${state.speech.lang}` + (state.speech.hindi_available ? "" : " (no Hindi voice)");
+  const last = state.speech.last;
+  $("spoken").textContent = last ? `🗣 ${last.text}` : "";
+  document.querySelectorAll("[data-i18n]").forEach((n) => { n.textContent = t(n.dataset.i18n); });
+  $("lang-en").classList.toggle("on", lang === "en");
+  $("lang-hi").classList.toggle("on", lang === "hi");
+  document.documentElement.lang = lang;
+  $("log").textContent = (state.log || []).slice().reverse().map((e) => {
+    const ts = new Date(e.at * 1000).toLocaleTimeString();
+    const tag = e.kind === "rx" ? (e.valid ? (e.dup ? " [dup]" : "") : ` [invalid ${e.error}]`) : "";
+    return `${ts}  ${e.line}${tag}`;
+  }).join("\n");
+}
+
+function render() { renderHeader(); renderQueue(); if (state) renderMap(state.victims); }
+
+// ---- actions ---------------------------------------------------------------
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+  return j;
+}
+
+async function sendAck(deviceId, refs) {
+  const raw = refs.eta.value.trim();
+  const eta = raw === "" ? null : Number(raw);
+  if (eta !== null && !(Number.isInteger(eta) && eta >= 0 && eta <= 254)) { refs.error = "ETA 0–254"; renderQueue(); return; }
+  refs.send.disabled = true; refs.error = null;
+  try { await post("/api/ack", { device_id: deviceId, eta, instr: Number(refs.instr.value) }); }
+  catch (e) { refs.error = `✗ ${e.message}`; }
+  finally { refs.send.disabled = false; renderQueue(); }
+}
+
+async function clearAck(deviceId, refs) {
+  try { await post("/api/ackclr", { device_id: deviceId }); refs.error = null; }
+  catch (e) { refs.error = `✗ ${e.message}`; }
+  renderQueue();
+}
+
+$("mute").addEventListener("click", () => post("/api/mute", { value: !(state && state.speech.muted) }).catch(() => {}));
+function setLang(l) {
+  lang = l; localStorage.setItem("trata.lang", l);
+  post("/api/lang", { lang: l }).catch(() => {});
+  render();
+}
+$("lang-en").addEventListener("click", () => setLang("en"));
+$("lang-hi").addEventListener("click", () => setLang("hi"));
+
+// ---- live connection -------------------------------------------------------
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  const ws_el = $("wsstate");
+  let ka = null;
+  ws.onopen = () => {
+    ws_el.dataset.i18n = "live"; ws_el.textContent = t("live"); ws_el.className = "tag good";
+    ka = setInterval(() => { try { ws.send("ping"); } catch (_) {} }, 15000);
+    post("/api/lang", { lang }).catch(() => {});
+  };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type !== "state") return;
+    state = msg;
+    serverOffset = msg.now - Date.now() / 1000;
+    ensureTiles(msg.tiles);
+    render();
+  };
+  ws.onclose = () => {
+    clearInterval(ka);
+    ws_el.dataset.i18n = "offline"; ws_el.textContent = t("offline"); ws_el.className = "tag bad";
+    setTimeout(connect, 1000);
+  };
+}
+connect();
+setInterval(renderQueue, 1000);  // ticking "last heard" between server pushes

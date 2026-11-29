@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+httpx>=0.27      # FastAPI TestClient
+pmtiles>=3.4     # base/tiles/fetch_tiles.sh only (PMTiles -> MBTiles)

@@ -13,3 +13,10 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# base station runtime + large binaries (fetched on the dev machine, never committed)
+base/trata.db*
+base/tiles/*.mbtiles
+base/voices/*.onnx
+base/voices/*.onnx.json
+.pytest_cache/

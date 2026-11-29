@@ -1,0 +1,80 @@
+"""python -m base --port <serial device or sim pty> [--http 8000] [--db base/trata.db]
+
+Examples:
+    .venv/bin/python -m base --port /dev/cu.usbserial-0001
+    .venv/bin/python -m base --port "$(.venv/bin/python -m sim demo30)"
+    TRATA_SERIAL=/dev/ttys004 .venv/bin/python -m base
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import webbrowser
+
+import uvicorn
+
+from .db import DEFAULT_DB, Database
+from .engine import Engine
+from .serial_link import SerialLink
+from .server import Settings, create_app
+from .speech import SpeechQueue
+from .tiles import DEFAULT_MBTILES, MBTiles
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m base", description="Trata base station")
+    ap.add_argument("--port", default=os.environ.get("TRATA_SERIAL"),
+                    help="serial device of the base board, or a sim pty (env TRATA_SERIAL)")
+    ap.add_argument("--http", type=int, default=int(os.environ.get("TRATA_HTTP_PORT", "8000")),
+                    help="dashboard port (default 8000)")
+    ap.add_argument("--host", default="127.0.0.1", help="dashboard bind address (default 127.0.0.1)")
+    ap.add_argument("--db", default=str(DEFAULT_DB), help="SQLite file (env TRATA_DB)")
+    ap.add_argument("--tiles", default=os.environ.get("TRATA_MBTILES", str(DEFAULT_MBTILES)), help="MBTiles file")
+    ap.add_argument("--speech", default=os.environ.get("TRATA_SPEECH", "auto"),
+                    choices=["auto", "piper", "say", "none"], help="speech backend (default auto)")
+    ap.add_argument("--base-lat", type=float, default=None, help="base location (env TRATA_BASE_LAT)")
+    ap.add_argument("--base-lon", type=float, default=None, help="base location (env TRATA_BASE_LON)")
+    ap.add_argument("--open", action="store_true", help="open the dashboard in the default browser")
+    args = ap.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    log = logging.getLogger("trata")
+    if not args.port:
+        ap.error("no serial port: pass --port or set TRATA_SERIAL")
+
+    settings = Settings()
+    if args.base_lat is not None:
+        settings.base_lat = args.base_lat
+    if args.base_lon is not None:
+        settings.base_lon = args.base_lon
+
+    tiles = MBTiles(args.tiles)
+    if not tiles.available:
+        log.warning("no map tiles at %s; run base/tiles/fetch_tiles.sh (the map will be blank)", args.tiles)
+
+    db = Database(args.db)
+    speech = SpeechQueue(args.speech)
+    engine = Engine(db, announce=speech.say)
+    link = SerialLink(args.port, on_line=engine.handle_line)
+    app = create_app(engine, link=link, speech=speech, tiles=tiles, settings=settings)
+    link.on_status = lambda connected: app.state.push()
+    engine.board.port = args.port
+    link.start()
+
+    url = f"http://{args.host}:{args.http}/"
+    log.info("dashboard: %s  serial: %s  db: %s  speech: %s", url, args.port, args.db, speech.backend)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        uvicorn.run(app, host=args.host, port=args.http, log_level="warning")
+    finally:
+        link.stop()
+        speech.close()
+        db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

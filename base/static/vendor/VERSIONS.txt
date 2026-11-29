@@ -1,0 +1,2 @@
+leaflet 1.9.4 (BSD-2-Clause) from https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz
+protomaps-leaflet 5.1.0 (BSD-3-Clause) from https://registry.npmjs.org/protomaps-leaflet/-/protomaps-leaflet-5.1.0.tgz
