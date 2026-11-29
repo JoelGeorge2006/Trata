@@ -55,7 +55,7 @@ class ArmedService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        goForeground()
+        if (!goForeground()) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_SOS -> trigger(golden = false, source = "button")
             ACTION_GOLDEN -> trigger(golden = true, source = "golden clip")
@@ -166,7 +166,7 @@ class ArmedService : Service() {
         }
     }
 
-    private fun goForeground() {
+    private fun goForeground(): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Trata armed", NotificationManager.IMPORTANCE_LOW))
@@ -191,8 +191,14 @@ class ArmedService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, types)
+            return true
         } catch (e: Exception) {
-            Log.e(TAG, "startForeground failed: $e") // e.g. started from background on Android 14+
+            // e.g. started from the background on Android 14+. Without a foreground state Android would kill the
+            // process; stop cleanly instead (the UI shows "Not armed").
+            Log.e(TAG, "startForeground failed: $e")
+            graph.armed.value = false
+            stopSelf()
+            return false
         }
     }
 
@@ -217,9 +223,17 @@ class ArmedService : Service() {
         private const val NOTIFICATION_ID = 7
         private const val TAG = "Trata/Service"
 
-        fun send(context: Context, action: String) {
+        /** Returns false (and does nothing) if the mic permission is missing: a mic FGS can't start without it. */
+        fun send(context: Context, action: String): Boolean {
+            if (action != ACTION_DISARM &&
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                android.widget.Toast.makeText(context, "Open Setup and grant the microphone permission first", android.widget.Toast.LENGTH_LONG).show()
+                return false
+            }
             val i = Intent(context, ArmedService::class.java).setAction(action)
             if (action == ACTION_DISARM) context.startService(i) else ContextCompat.startForegroundService(context, i)
+            return true
         }
     }
 }
