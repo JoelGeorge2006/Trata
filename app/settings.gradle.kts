@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "trata-app"
-include(":core")
+include(":core", ":phone")
