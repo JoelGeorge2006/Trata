@@ -10,9 +10,13 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 
 ---
 
-## 0. Hard constraints (from the brief, unchanged)
+## 0. Hard constraints (from the brief; amended 2026-11-29, see §4.5)
 
-- 100% offline. No internet, cloud APIs or SIM in product code. The demo runs in airplane mode.
+- **Two paths (amended 2026-11-29):**
+  - **Phone alive and online** (mobile data or Wi-Fi): the phone sends the SOS **over the internet only** to the base (§4.5).
+  - **Phone offline or dead (the extreme case):** phone → BLE → case → LoRa, as before. When the phone is dead, the case beacons alone.
+- Still no cloud AI APIs: ASR, extraction and TTS stay on-device. The LoRa path must work with no network at all.
+- Demo: the first part runs **with the network on** (internet path). The phone-dead part uses the case over LoRa.
 - The victim side is voice-only during an emergency (the screen may be broken). Only the base station has a full UI.
 - Reliability over features: build only what can be demoed live 19 times out of 20.
 - Input languages: Hindi and Tamil. Base output: English and Hindi.
@@ -50,6 +54,10 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 | D26 | Base speech | Spoken on a new victim and on escalations only. Queued, one utterance at a time, with a mute button. |
 | D27 | Base stack | FastAPI + SQLite + WebSocket + vanilla JS / Leaflet + MBTiles + Piper. |
 | D28 | Stage plan | Layered fallbacks: lavalier mic → golden clip → sim/ → backup video. |
+| D29 | Network path | Phone alive + online → SOS goes **over the internet only** (HTTP to the base), same 16-byte packet. No LoRa transmission while the internet path is working (§4.5). |
+| D30 | Path switch | Internet is tried first when the phone has a validated network. Any failure (no network, timeout 3 s, non-200) falls back to BLE → case → LoRa for that message, with no user action. |
+| D31 | Identity on both paths | The phone uses the **case's device_id** (learned at pairing) on the internet path, so the base merges both paths into one victim card. |
+| D32 | Case in net mode | While the phone sends over the internet, it still writes every SOS / PROFILE to the case over BLE as **cache-only** (CONTROL `0x05`), so the case can beacon the latest content when the phone dies. |
 
 ---
 
@@ -302,6 +310,7 @@ CONTROL opcodes:
 | `0x02` | ENTER_DISASTER | Arms the case. Normally implied by the first SOS. |
 | `0x03` | STAND_DOWN | Stops beacons. Not sent on the wire in v1, because CANCEL is reserved. |
 | `0x04` | SET_BARO_REF | The case stores the current pressure as ground level (sent at setup, at ground level). |
+| `0x05` | NET_MODE `<0|1>` | 1 = the phone is delivering over the internet. TX writes are **cached only** (stored as the last SOS/PROFILE for beacons) and **not** sent over LoRa. 0 = normal relay. The phone sets it on every path switch. A lost heartbeat clears it. |
 
 Liveness:
 - No PING for 30 s while disaster mode is active means `phone_alive=0` and the case enters beacon mode.
@@ -315,6 +324,17 @@ Case button:
 - **Very long press (≥8 s):** stand down. Local only in v1.
 
 ---
+
+## 4.5 Internet path (phone alive and online)
+
+- **When:** Android reports a validated network (`NET_CAPABILITY_VALIDATED`). Otherwise use the LoRa path.
+- **Transport:** `POST <base_url>/api/packet` with body `{"hex": "<32 hex>"}`. `base_url` is set at app setup. On stage, the base laptop and phone share a Wi-Fi hotspot, so the URL is the laptop's LAN address. A public relay is roadmap.
+- **Packet:** the same 16-byte v1 packet, built with `packet/kotlin`. `device_id` = the case's ID from pairing (D31). If the phone was never paired, it uses a random ID in `0x8000–0xFFFE`, stored at setup. `seq` comes from a phone-side counter (persisted).
+- **Response:** HTTP 200 with `{"ack": "<32 hex ACK packet>"}`, RECEIVED or a queued RESCUE_ACK, decoded with the same library. The phone speaks it exactly like a LoRa ACK (§5.8).
+- **Rescue ACK later:** while in disaster mode, the phone polls `GET <base_url>/api/ack/<device_id hex>` every 15 s. It returns the latest ACK packet, or 204 if there is none.
+- **Failure:** timeout 3 s, or any non-200 → send that message via BLE → case → LoRa (clear NET_MODE first), and keep trying the internet path for the next message.
+- **Base side:** `/api/packet` feeds the same decode → SQLite → victim-card pipeline as serial `RX` lines. It records `source=net` (no RSSI/SNR). Dedup for net packets is keyed `(device_id, type, seq, source)`, because the phone's seq counter is independent of the case's.
+- **Security:** none in v1 (LAN demo). Roadmap: per-device key + HMAC in a v2 packet.
 
 ## 5. Android app (victim phone)
 
