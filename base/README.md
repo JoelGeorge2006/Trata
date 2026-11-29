@@ -41,6 +41,23 @@ The dashboard is at <http://127.0.0.1:8000/>. The board is at 115200 8N1. The ba
 
 Stop a detached simulator with `pkill -if "python -m sim"` (`-i`: on macOS the process is called `Python`). Its log is `$TMPDIR/trata-sim.log`.
 
+## SMS path: mobile network, no internet
+
+When the victim's phone has signal but no data, the app sends the SOS as one SMS to the responder number (`app/API.md`, "SMS fallback"). The base turns it into a card marked **✉ via SMS** and speaks *"New SOS by SMS. Building collapse. Three people, …"*. It then replies by SMS, and the phone speaks each reply:
+
+| Base sends | When |
+|---|---|
+| `TRATA RCVD <id6> …` | Automatically, on the first copy of an SOS (a retried copy is silent) |
+| `TRATA ACK <id6> ETA15 I1 …` | Operator presses **Send rescue ACK by SMS** |
+| `TRATA CLOSED <id6> resolved` | Operator presses **Close SOS** |
+
+How SMS reaches the laptop (all offline):
+1. **A GSM modem** (SIM800 / SIM7600 / USB dongle) holding the responder SIM: `--sms-port /dev/cu.usbserial-XXXX`. It uses AT text mode, receives with `+CMT` plus a `CMGL` poll every 10 s, and sends with `CMGS`. The header shows the modem signal.
+2. **An SMS-forwarder Android phone** holding the responder SIM, on the same hotspot. Run the base with `--host 0.0.0.0 --sms-token <secret>` and point the forwarder's webhook at `POST http://<laptop-ip>:8000/api/sms/inbound?token=<secret>`. It takes JSON or form fields `text|message|msg|body` and `sender|from|phone|number`.
+3. **By hand:** paste the SMS into the dashboard's SMS box. Without a modem, each reply is shown with a **Copy** button, to send from the responder phone.
+
+Try it without hardware: `python -m base --port "$(python -m sim demo30)" --sms-port "$(python -m sim.modem)"`.
+
 ## Simulator
 
 ```sh
