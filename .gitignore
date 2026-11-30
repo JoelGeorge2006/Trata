@@ -28,3 +28,9 @@ base/voices/*.onnx
 base/voices/*.onnx.json
 .pytest_cache/
 *.apk
+
+# Generated Kotlin build output
+**/bin/
+**/build/
+**/.gradle/
+**/.kotlin/

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Responder-side analysis of an SOS (runs on the base-station laptop, in the background):
 - speech: Whisper (faster-whisper "small", int8, local) detects the language and translates the 10 s message to English;
 - tone: loudness, pitch variation and speaking rate -> panicked / distressed / weak / calm;
@@ -64,6 +64,25 @@ def translate_to_english(text: str, source: Optional[str]) -> tuple[Optional[str
 LANG_NAMES = {"hi": "Hindi", "ta": "Tamil", "en": "English", "bn": "Bengali", "te": "Telugu", "mr": "Marathi", "gu": "Gujarati",
               "kn": "Kannada", "ml": "Malayalam", "pa": "Punjabi", "ur": "Urdu", "ne": "Nepali", "or": "Odia"}
 
+
+
+def _read_wav(path: str):
+    """Read a PCM WAV file and return mono float32 audio and sample rate."""
+    with wave.open(path, "rb") as wf:
+        channels = wf.getnchannels()
+        sample_width = wf.getsampwidth()
+        sr = wf.getframerate()
+        frames = wf.readframes(wf.getnframes())
+
+    if sample_width != 2:
+        raise ValueError("Only 16-bit PCM WAV files are supported")
+
+    x = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+    if channels > 1:
+        x = x.reshape(-1, channels).mean(axis=1)
+
+    return x, sr
 
 def speech(path: str, phone_text: Optional[str] = None, phone_lang: str = "hi") -> dict:
     try:
@@ -231,3 +250,4 @@ def context(lat: float, lon: float) -> dict:
     except Exception:
         out["quakes"] = []
     return out
+

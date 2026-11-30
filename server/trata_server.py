@@ -275,7 +275,7 @@ _loop: Optional[asyncio.AbstractEventLoop] = None
 async def _startup() -> None:
     global _loop
     _loop = asyncio.get_running_loop()
-    threading.Thread(target=analysis.warm_up, daemon=True).start()
+   
     print(f"Trata API ready. Responder login '{RESPONDER_USERNAME}', responder phone ends ...{RESPONDER_PHONE[-4:]}")
 
 
