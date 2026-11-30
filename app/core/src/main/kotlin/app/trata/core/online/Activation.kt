@@ -109,7 +109,14 @@ object Commands {
 
     enum class Command { WAKE, WAKE_NOW, CANCEL }
 
-    private val now = listOf("तुरंत", "तुरन्त", "फौरन", "इमीडिएटली", "इमिडिएटली", "immediately", "immediate", "turant", "turnt", "foran")
+    private val now = listOf(
+        "तुरंत", "तुरन्त", "फौरन", "फ़ौरन", "इमीडि", "इमिडि", "इम्मीडि", "इम्मिडि", "इमेडि", "इमीजि",
+        "immedi", "imedi", "immidi", "turant", "turnt", "foran", "fauran",
+    )
+
+    /** "immediately" / "turant" anywhere in the text. Heard during the 10 s recording, it ends the recording early. */
+    fun isUrgent(text: String): Boolean =
+        app.trata.core.text.TextNormalizer.tokenize(text).any { w -> now.any { w.startsWith(it) } }
 
     private fun isBachao(t: String) = t in bachaoExact || bachao.any { t.startsWith(it) }
 

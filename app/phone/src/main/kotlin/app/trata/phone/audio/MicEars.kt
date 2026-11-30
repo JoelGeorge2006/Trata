@@ -35,6 +35,9 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
     /** Live transcript while the 10 s message is recorded (partial decodes every ~1.5 s). */
     @Volatile var onPartial: ((String) -> Unit)? = null
 
+    /** Set by "Trata bachao immediately" during the 10 s message: stop recording now and send what we have. */
+    @Volatile var stopEarly: Boolean = false
+
     @SuppressLint("MissingPermission")
     override suspend fun listen(spec: ListenSpec, onEvent: (EarEvent) -> Unit): Heard = withContext(Dispatchers.IO) {
         val rec = (if (spec.fixedMs != null) recordFixed(spec.fixedMs!!, onEvent) else recordUtterance(spec, onEvent))
@@ -69,6 +72,7 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
         val out = FloatArray(total)
         val pcm = ShortArray(Engines.VAD_WINDOW)
         var got = 0
+        stopEarly = false
         val partials = launch(Dispatchers.Default) {
             var lastLen = 0
             while (true) {
@@ -83,7 +87,7 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
         try {
             record.startRecording()
             onEvent(EarEvent.SPEECH_STARTED)
-            while (got < total) {
+            while (got < total && !stopEarly) {
                 ensureActive()
                 val n = record.read(pcm, 0, minOf(pcm.size, total - got), AudioRecord.READ_BLOCKING)
                 if (n <= 0) break

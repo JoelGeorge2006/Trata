@@ -197,8 +197,13 @@ class ArmedService : Service() {
         scope.launch { app.trata.phone.audio.Chime.play() }
         g.ears.onPartial = { t ->
             // "Trata cancel / ruko" while recording: stop immediately (checked on the live transcript every ~1 s).
+            // "Trata bachao immediately" (or just "immediately" / "turant") while recording: skip the rest of the
+            // 10 s window and call the base station now with what was recorded so far.
             if (Commands.match(t) == Commands.Command.CANCEL) cancelSos()
-            else g.online.value = g.online.value.copy(transcript = t)
+            else {
+                if (Commands.isUrgent(t) && !g.ears.stopEarly) { Log.i(TAG, "immediate: ending the recording early"); g.ears.stopEarly = true }
+                g.online.value = g.online.value.copy(transcript = t)
+            }
         }
         showCountdown()
         sosJob = scope.launch {
