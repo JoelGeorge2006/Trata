@@ -4,7 +4,7 @@ Paste everything below the line into the `case-firmware` worktree's agent. Run i
 
 ---
 
-You are writing the firmware for **Trata**, an offline, voice-first disaster SOS system for India, built for a 24–36 h hackathon. There are two boards, both **Heltec WiFi LoRa 32 V3** (ESP32-S3 + SX1262):
+You are writing the firmware for **Trata**, an offline, voice-first disaster SOS system for India, built as a time-boxed prototype. There are two boards, both **Heltec WiFi LoRa 32 V3** (ESP32-S3 + SX1262):
 
 - **The case**, which is clipped to the victim's phone. It relays the phone's SOS over LoRa. When the phone is dead, it keeps beaconing on its own and listens for knocks as a signs-of-life signal.
 - **The base board**, connected to the rescuers' laptop over USB. It receives packets, auto-acknowledges them inside the case's RX window, and forwards everything to the laptop as text lines.
@@ -23,7 +23,7 @@ A human works the bench with you: wiring, flashing, holding the radio, reading t
    - **§3 (LoRa, ACK timing, retries, beacon tiers)**
    - **§4 (BLE GATT, buttons, liveness)**
    - **§6 (firmware, yours)**
-   - §9 (stage plan), §10 (firmware test row), §11.4 (your timeline)
+   - §9 (demonstration plan), §10 (firmware test row), §11.4 (your timeline)
 2. `packet/README.md` and `packet/c/trata_packet.h`. **Use this library for every byte you send or parse.**
 
 ## Hard rules

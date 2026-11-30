@@ -1,7 +1,6 @@
 # Trata v1: locked system spec and workstream plans
 
 > **Trata**: offline, voice-first disaster SOS for India.
-> Hackathon: Scaler "India Runs on Voice" (theme: public infrastructure and civic services).
 > Pitch: *"If you can speak, Trata listens. If you can't, Trata listens for you. When your phone dies, Trata keeps calling for help."*
 
 Status: **DRAFT FOR LOCK.** Merging this file to `main` with `packet/` locks §2–§4. After the lock, any wire change needs sign-off from all workstreams and a version bump (§2.9).
@@ -33,14 +32,14 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 | D5 | ACK model | Two levels. The base **board** auto-sends RECEIVED in the case's RX window. The operator's button queues RESCUE_ACK, which is delivered after the next packet. |
 | D6 | Beacon rate | Fast-then-slow: 5 s → 30 s → 120 s. ACKs move the case to a slower tier sooner. |
 | D7 | SOS retries | Retries at +2, +4, +8, +16 s (±500 ms jitter), same seq. After 5 failed attempts the case falls into beacon mode. |
-| D8 | LoRa | 866.0 MHz, SF9, BW125, CR 4/5, private sync word, 14 dBm on stage. |
+| D8 | LoRa | 866.0 MHz, SF9, BW125, CR 4/5, private sync word, 14 dBm for indoor testing. |
 | D9 | Device ID | Owned by the case: the low 16 bits of the ESP32 MAC. The case stamps the ID **and the seq** on everything it transmits. |
 | D10 | ACK body | Ack level, ETA in minutes, instruction code, acked type. |
 | D11 | Encoding | **Big-endian.** Bitfields MSB-first. CRC-8/SMBUS (poly 0x07, init 0x00, no reflection, no xorout). |
 | D12 | Crisis codes | India disaster set (§2.5). |
 | D13 | Urgency | Deterministic rule score computed on the phone (§5.6), from the transcript and profile only: **no loudness or speech-rate signal** (re-confirmed 2026-11-29). The base never rewrites it on the wire. |
 | D14 | BLE | One service with 3 characteristics (TX, STATUS, CONTROL), 10 s heartbeat, phone considered dead after 30 s. Just Works bonding. |
-| D15 | Phone dead (demo) | A 2 s long-press on the case button forces beacon mode with `phone_alive=0` and ignores BLE. On stage, the presenter also force-stops the app. |
+| D15 | Phone dead (demo) | A 2 s long-press on the case button forces beacon mode with `phone_alive=0` and ignores BLE. In a demonstration, the operator also force-stops the app. |
 | D16 | ASR | AI4Bharat IndicConformer through sherpa-onnx, one model per language (offline CTC, **not streaming**). |
 | D17 | Language | Chosen once at profile setup and used for ASR, extraction and read-back. |
 | D18 | Phone TTS | **Current:** Android offline TTS (hi-IN / ta-IN) behind a `Speaker` interface; **this is the demo read-back until further notice**. Recording Session B (pre-recorded clips) is **deferred** (2026-11-29). Only Session A (test sentences, yes/no, golden clip) is being recorded. If Session B happens later, a clip player replaces TTS phrase by phrase, and TTS remains the fallback. |
@@ -53,7 +52,7 @@ Timeline: **24–36 h**. All times below are `T+h` from the start of the build.
 | D25 | sim/ | Fake serial port (pty) running the same line protocol, with scripted scenarios. Also the on-stage fallback. |
 | D26 | Base speech | Spoken on a new victim and on escalations only. Queued, one utterance at a time, with a mute button. |
 | D27 | Base stack | FastAPI + SQLite + WebSocket + vanilla JS / Leaflet + MBTiles + Piper. |
-| D28 | Stage plan | Layered fallbacks: lavalier mic → golden clip → sim/ → backup video. |
+| D28 | Demonstration plan | Layered fallbacks: lavalier mic → golden clip → sim/ → backup video. |
 | D29 | Network path | Phone alive + online → SOS goes **over the internet only** (HTTP to the base), same 16-byte packet. No LoRa transmission while the internet path is working (§4.5). |
 | D30 | Path switch | Internet is tried first when the phone has a validated network. Any failure (no network, timeout 3 s, non-200) falls back to BLE → case → LoRa for that message, with no user action. |
 | D31 | Identity on both paths | The phone uses the **case's device_id** (learned at pairing) on the internet path, so the base merges both paths into one victim card. |
@@ -228,7 +227,7 @@ It must also contain **encode-only** cases:
 | Header / CRC | Explicit header, LoRa CRC on. The packet CRC-8 is still checked as well. |
 | Preamble | 8 symbols |
 | Sync word | Private (`0x12`, i.e. `0x1424` on SX126x via RadioLib `setSyncWord(0x12)`) |
-| TX power | 14 dBm on stage (configurable, max 22 dBm in the field) |
+| TX power | 14 dBm for indoor testing (configurable, max 22 dBm in the field) |
 | Airtime (16 B) | ≈ 165 ms |
 
 ### 3.1 ACK timing (Class-A-style RX window)
@@ -328,7 +327,7 @@ Case button:
 ## 4.5 Internet path (phone alive and online)
 
 - **When:** Android reports a validated network (`NET_CAPABILITY_VALIDATED`). Otherwise use the LoRa path.
-- **Transport:** `POST <base_url>/api/packet` with body `{"hex": "<32 hex>"}`. `base_url` is set at app setup. On stage, the base laptop and phone share a Wi-Fi hotspot, so the URL is the laptop's LAN address. A public relay is roadmap.
+- **Transport:** `POST <base_url>/api/packet` with body `{"hex": "<32 hex>"}`. `base_url` is set at app setup. In a demonstration, the base laptop and phone share a Wi-Fi hotspot, so the URL is the laptop's LAN address. A public relay is roadmap.
 - **Packet:** the same 16-byte v1 packet, built with `packet/kotlin`. `device_id` = the case's ID from pairing (D31). If the phone was never paired, it uses a random ID in `0x8000–0xFFFE`, stored at setup. `seq` comes from a phone-side counter (persisted).
 - **Response:** HTTP 200 with `{"ack": "<32 hex ACK packet>"}`, RECEIVED or a queued RESCUE_ACK, decoded with the same library. The phone speaks it exactly like a LoRa ACK (§5.8).
 - **Rescue ACK later:** while in disaster mode, the phone polls `GET <base_url>/api/ack/<device_id hex>` every 15 s. It returns the latest ACK packet, or 204 if there is none.
@@ -343,7 +342,7 @@ Case button:
 - The app runs a persistent **"Trata armed" foreground service** (type `microphone|connectedDevice|location`), started from the UI at setup. It holds the BLE connection, the heartbeat and the mic.
 - Android 14+ blocks starting a microphone foreground service from the background. The service must therefore already be running before an emergency. The "armed" notification is part of the setup flow.
 - Triggers:
-  1. Case button short-press, via the STATUS notify. **This is the primary trigger on stage.**
+  1. Case button short-press, via the STATUS notify. **This is the primary trigger in live demonstrations.**
   2. Power button ×3, detected as three SCREEN_OFF/ON toggles within 2 s inside the foreground service. Behaviour varies by OEM. Best effort only.
   3. Wake word "Bachao": stretch, cut by default.
   4. Fall detection: stretch, cut by default.
@@ -565,7 +564,7 @@ The seq counter, cached last SOS body, cached PROFILE, last fix and baro referen
   - Fast tier: continuous.
   - Medium and Slow tiers: a 3 s window right before each beacon.
 - `signs_of_life` stays at 1 for the next 2 beacons after a pattern, then returns to 0.
-- On stage, the presenter knocks 3× on the table next to the case at ~22 s.
+- During a demonstration, the operator knocks 3× on the table next to the case at ~22 s.
 
 ---
 
@@ -616,9 +615,9 @@ The seq counter, cached last SOS body, cached PROFILE, last fix and baro referen
 | `no_fix` | Sentinel location |
 
 - Flags: `--speed`, `--loop`.
-- **Stage fallback:** the base starts with `--port $(sim demo30)`. The dashboard shows a small "SIM" tag only when `TRATA_DEV=1`. *(Decision for presenters: say aloud that it's a replay if we fall back to it.)*
+- **Demonstration fallback:** the base starts with `--port $(sim demo30)`. The dashboard shows a small "SIM" tag only when `TRATA_DEV=1`. *(Decision for operators: say aloud that it's a replay if we fall back to it.)*
 
-## 9. Stage plan and failure modes
+## 9. Demonstration plan and failure modes
 
 | Risk | Mitigation |
 |---|---|
@@ -628,7 +627,7 @@ The seq counter, cached last SOS body, cached PROFILE, last fix and baro referen
 | 2.4 GHz crowding breaks BLE | Keep the phone and case within 30 cm. Auto-reconnect. A STATUS read on reconnect resyncs state. |
 | LoRa interference or a dead board | Spare Heltec pre-flashed. If it's still dead, switch the base to sim `demo30`. |
 | Phone still alive at the "phone dead" beat | Long-press (D15) plus force-stop of the app. |
-| Signs-of-life false positive or negative | The knock pattern is deliberate. The presenter knocks visibly. |
+| Signs-of-life false positive or negative | The knock pattern is deliberate. The operator knocks visibly. |
 | Base TTS too slow or stuck | Speech runs on its own queue thread and never blocks the UI. Mute button. |
 | Total failure | Backup video recorded by T+30. |
 

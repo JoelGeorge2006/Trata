@@ -43,7 +43,7 @@ import app.trata.phone.graph
 import app.trata.phone.service.ArmedService
 import kotlinx.coroutines.delay
 
-/** Demo mirror (projected to judges): big transcript, fields with "?" for unknowns, read-back, status, hex. */
+/** Demo mirror (projected for an audience): big transcript, fields with "?" for unknowns, read-back, status, hex. */
 @Composable
 fun MirrorScreen() {
     val ctx = LocalContext.current

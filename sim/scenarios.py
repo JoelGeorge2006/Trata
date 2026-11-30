@@ -54,7 +54,7 @@ def _victim(name: str) -> tp.VictimPacket:
 
 # --- demo30 -------------------------------------------------------------------
 # Stage timing (spec sections 4, 5.2, 6.6 and 9):
-#   ~0-5 s   presenter presses the case button and speaks the SOS
+#   ~0-5 s   operator presses the case button and speaks the SOS
 #    6 s     SOS arrives (demo_sos, seq 7)
 #   ~7-11 s  phone reads back; victim says "haan"
 #   12 s     SOS_CONFIRMED arrives (seq 8)

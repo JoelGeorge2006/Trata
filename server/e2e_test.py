@@ -38,7 +38,7 @@ def main():
     a = ap.parse_args()
     tmp = Path(tempfile.mkdtemp(prefix="trata-e2e-"))
     pw = "e2e-" + uuid.uuid4().hex[:10]
-    env = dict(os.environ, RESPONDER_USERNAME="responder", RESPONDER_PASSWORD=pw, RESPONDER_PHONE="+918921901612",
+    env = dict(os.environ, RESPONDER_USERNAME="responder", RESPONDER_PASSWORD=pw, RESPONDER_PHONE="+910000000000",
                DATABASE_PATH=str(tmp / "t.db"), AUDIO_DIR=str(tmp / "audio"))
     srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.trata_server:app", "--port", str(PORT)], cwd=ROOT, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

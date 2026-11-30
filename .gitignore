@@ -36,3 +36,6 @@ base/voices/*.onnx.json
 **/.kotlin/
 server/.env
 deploy/aws/.env
+
+# Local environment (secrets)
+.env

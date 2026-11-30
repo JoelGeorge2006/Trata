@@ -4,7 +4,7 @@ Paste everything below the line into the `base-station` worktree's agent.
 
 ---
 
-You are building the **base station** (`base/`) and the **simulator** (`sim/`) for **Trata**, an offline, voice-first disaster SOS system for India, built for a 24–36 h hackathon ("India Runs on Voice", Scaler). Victims' phones and phone cases send 16-byte LoRa packets. Your base station receives them over USB serial, shows rescuers a live map and an alert queue, speaks new alerts aloud, and lets the operator send a rescue acknowledgement back.
+You are building the **base station** (`base/`) and the **simulator** (`sim/`) for **Trata**, an offline, voice-first disaster SOS system for India, built as a time-boxed prototype. Victims' phones and phone cases send 16-byte LoRa packets. Your base station receives them over USB serial, shows rescuers a live map and an alert queue, speaks new alerts aloud, and lets the operator send a rescue acknowledgement back.
 
 ## Where you are
 
@@ -13,7 +13,7 @@ You are building the **base station** (`base/`) and the **simulator** (`sim/`) f
 
 ## Read first (in this order)
 
-1. `.plans/trata-v1-spec.md`: §0 (hard constraints), §2 (packet, skim the tables), §6.2 (serial line protocol, **normative for you**), §7 (base, **yours**), §8 (sim, **yours**), §9 (stage plan), §10 (test plan, base and sim rows), §11.2 (your timeline).
+1. `.plans/trata-v1-spec.md`: §0 (hard constraints), §2 (packet, skim the tables), §6.2 (serial line protocol, **normative for you**), §7 (base, **yours**), §8 (sim, **yours**), §9 (demonstration plan), §10 (test plan, base and sim rows), §11.2 (your timeline).
 2. `packet/README.md`: how to use the Python library.
 
 ## Hard rules

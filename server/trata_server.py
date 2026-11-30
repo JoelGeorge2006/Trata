@@ -47,6 +47,7 @@ def _load_env(path: Path) -> None:
 
 
 _load_env(HERE / ".env")
+_load_env(HERE.parent / ".env")  # repo-root .env (the same file docker compose reads)
 
 EMERGENCY = {"112", "100", "101", "102", "108"}
 RESPONDER_USERNAME = os.environ.get("RESPONDER_USERNAME", "responder")
@@ -56,13 +57,21 @@ DATABASE_PATH = os.environ.get("DATABASE_PATH", str(HERE / "trata.db"))
 
 
 def _check_config() -> None:
-    if not RESPONDER_PASSWORD or RESPONDER_PASSWORD in {"change-me", "changeme", "password"} or len(RESPONDER_PASSWORD) < 8:
-        raise SystemExit("Set RESPONDER_PASSWORD (8+ chars, not the placeholder) in server/.env")
+    global RESPONDER_PASSWORD, RESPONDER_PHONE
+    if not RESPONDER_PASSWORD:
+        # Zero-config start (`docker compose up`): generate a strong one-time password and print it once.
+        RESPONDER_PASSWORD = secrets.token_urlsafe(12)
+        print(f"RESPONDER_PASSWORD is not set. Generated dashboard password for this run: {RESPONDER_PASSWORD}", flush=True)
+    elif RESPONDER_PASSWORD in {"change-me", "changeme", "password"} or len(RESPONDER_PASSWORD) < 8:
+        raise SystemExit("RESPONDER_PASSWORD must be 8+ characters and not a placeholder")
+    if not RESPONDER_PHONE:
+        print("RESPONDER_PHONE is not set: phones will send SOS over the internet only (no call / SMS fallback).", flush=True)
+        return
     digits = re.sub(r"\D", "", RESPONDER_PHONE)
     if digits in EMERGENCY or (digits.startswith("91") and digits[2:] in EMERGENCY):
         raise SystemExit("RESPONDER_PHONE must not be an emergency number (112/100/101/102/108)")
     if not re.fullmatch(r"\+[1-9]\d{7,14}", RESPONDER_PHONE):
-        raise SystemExit("RESPONDER_PHONE must be E.164, e.g. +918921901612")
+        raise SystemExit("RESPONDER_PHONE must be E.164, e.g. +910000000000")
 
 
 _check_config()
@@ -333,7 +342,7 @@ async def _startup() -> None:
     global _loop
     _loop = asyncio.get_running_loop()
     threading.Thread(target=analysis.warm_up, daemon=True).start()
-    print(f"Trata API ready. Responder login '{RESPONDER_USERNAME}', responder phone ends ...{RESPONDER_PHONE[-4:]}")
+    print(f"Trata API ready. Responder login '{RESPONDER_USERNAME}', responder phone ends ...{RESPONDER_PHONE[-4:] or 'unset'}")
 
 
 async def broadcast(kind: str, sos_id: str) -> None:
@@ -360,7 +369,7 @@ async def body(req: Request) -> Any:
 def auth_response(u: sqlite3.Row, device: str, status: int) -> JSONResponse:
     tok = secrets.token_urlsafe(32)
     q("INSERT INTO tokens(token_hash,user_id,device,created_at) VALUES(?,?,?,?)", (sha(tok), u["id"], device[:80], now()))
-    return JSONResponse({"token": tok, "user": user_json(u), "responder_phone": RESPONDER_PHONE}, status_code=status)
+    return JSONResponse({"token": tok, "user": user_json(u), "responder_phone": RESPONDER_PHONE or None}, status_code=status)
 
 
 @app.post("/api/auth/register")
@@ -405,7 +414,7 @@ async def me(req: Request):
     u = user_from(req)
     if not u:
         return err("unauthorized", "missing or bad token", 401)
-    return {"user": user_json(u), "profile": profile_json(u["id"]), "responder_phone": RESPONDER_PHONE}
+    return {"user": user_json(u), "profile": profile_json(u["id"]), "responder_phone": RESPONDER_PHONE or None}
 
 
 @app.put("/api/me/profile")

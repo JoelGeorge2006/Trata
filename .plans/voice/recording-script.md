@@ -26,7 +26,7 @@
 
 ### A1. Test sentences: 3 takes each
 
-Two takes in a quiet room, plus one take with people chatting in the background (to imitate the hackathon hall).
+Two takes in a quiet room, plus one take with people chatting in the background (to imitate a crowded room).
 File names: `gate/H0_quiet_1`, `gate/H0_quiet_2`, `gate/H0_noisy_1`, and so on.
 
 **Hindi (`hi/gate/`)**

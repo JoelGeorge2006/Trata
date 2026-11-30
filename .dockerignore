@@ -21,3 +21,4 @@ server/e2e_test.py
 deploy/
 **/build/
 **/.gradle/
+.env
