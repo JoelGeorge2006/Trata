@@ -1,0 +1,17 @@
+.git/
+.github/
+.paradev/
+.plans/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+.pytest_cache/
+app/
+*.apk
+server/.env
+server/trata.db*
+server/audio/
+base/trata.db*
+base/tiles/*.mbtiles
+base/voices/*.onnx
+base/voices/*.onnx.json
