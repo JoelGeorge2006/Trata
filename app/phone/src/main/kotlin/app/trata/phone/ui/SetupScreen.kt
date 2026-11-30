@@ -105,6 +105,8 @@ fun SetupScreen(activity: Activity) {
         Check("SMS (fallback when the server is unreachable)", sms)
         Check("Notifications", notif)
         Check("Full-screen countdown over the lock screen", fullScreen, if (fullScreen) null else "Tap \"Full-screen permission\" and allow Trata")
+        val overlay = remember(tick) { Settings.canDrawOverlays(ctx) }
+        Check("Open over other apps (\"Trata bachao\" pops up the bubble)", overlay, if (overlay) null else "Tap \"Overlay permission\" and allow Trata")
         Check("Battery: Unrestricted (Nothing OS kills the service otherwise)", battery)
         Check("Hindi speech model on the phone", models, if (models) null else "Run app/tools/push_models.sh")
         Check("Hindi TTS voice (status updates)", voice != null, voice ?: "Install it: Settings → TTS → Google → Install voice data")
@@ -131,6 +133,9 @@ fun SetupScreen(activity: Activity) {
             if (Build.VERSION.SDK_INT >= 34 && !fullScreen) OutlinedButton(onClick = {
                 runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))) }
             }) { Text("Full-screen permission") }
+            OutlinedButton(onClick = {
+                runCatching { activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }
+            }) { Text("Overlay permission") }
             OutlinedButton(onClick = { runCatching { activity.startActivity(Intent("com.android.settings.TTS_SETTINGS")) } }) { Text("TTS settings") }
             if (armed) {
                 OutlinedButton(onClick = { ArmedService.send(ctx, ArmedService.ACTION_DISARM) }) { Text("Disarm") }

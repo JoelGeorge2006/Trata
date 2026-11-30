@@ -106,7 +106,7 @@ object PhraseBook {
         "எட்டாவது", "ஒன்பதாவது", "பத்தாவது", "பதினொன்றாவது", "பன்னிரண்டாவது", "பதிமூன்றாவது", "பதினான்காவது", "பதினைந்தாவது")
 
     private val hi = mapOf(
-        Keys.PROMPT to "बोलिए, क्या हुआ?",
+        Keys.PROMPT to "मदद बुला रहे हैं। बोलिए, क्या हुआ?",
         Keys.SAY_AGAIN to "फिर से बोलिए।",
         Keys.CORRECT_Q to "सही?",
         Keys.PEOPLE to "लोग",

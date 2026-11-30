@@ -75,14 +75,18 @@ fun HomeScreen() {
         if (settings.responderPhone == null) Text("No responder number yet: log in once with internet.", color = Palette.amber)
 
         val busy = live.status in setOf(OnlineStatus.PROMPTING, OnlineStatus.LISTENING, OnlineStatus.TRANSCRIBING, OnlineStatus.SENDING)
-        Button(
-            onClick = { ArmedService.send(ctx, ArmedService.ACTION_SOS) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().height(160.dp),
-            shape = RoundedCornerShape(28.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Palette.red, contentColor = Color.White),
-        ) { Text("SOS", fontSize = 64.sp, fontWeight = FontWeight.Black) }
-        Text("Starts a 10 s countdown you can cancel.", color = Palette.dim, fontSize = 13.sp)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Orb(level = 0.1f, size = 240)
+            Button(
+                onClick = { ArmedService.send(ctx, ArmedService.ACTION_SOS) },
+                enabled = !busy,
+                modifier = Modifier.size(150.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.Black),
+            ) { Text("SOS", fontSize = 44.sp, fontWeight = FontWeight.Black) }
+        }
+        Text("Say \"Trata bachao\" or tap the bubble. It records 10 s, sends your SOS and calls for help.",
+            color = Palette.dim, fontSize = 14.sp)
 
         if (busy) {
             Text(

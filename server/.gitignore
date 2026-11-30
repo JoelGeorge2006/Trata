@@ -1,2 +1,4 @@
 .env
 trata.db*
+audio/
+.venv/

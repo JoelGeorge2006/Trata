@@ -98,6 +98,18 @@ class Outbox(
                 }
                 continue
             }
+            if (r.audioPath != null && !r.audioUploaded) {
+                val f = java.io.File(r.audioPath!!)
+                if (!f.isFile) { store.update(id) { it.copy(audioUploaded = true) } }
+                else {
+                    val (next, d) = backoff["a:$id"] ?: (0L to 2_000L)
+                    if (now >= next) {
+                        val res = api.uploadAudio(id, f.readBytes())
+                        if (res is ApiResult.Ok) { backoff.remove("a:$id"); store.update(id) { it.copy(audioUploaded = true) }; Log.i(TAG, "audio uploaded") }
+                        else backoff["a:$id"] = (now + d) to minOf(d * 2, 60_000)
+                    }
+                }
+            }
             if (r.userSafe && !r.userSafeUploaded) {
                 val res = api.update(id, UpdateRequest(stableId("safe", id), iso(), userSafe = true))
                 if (res is ApiResult.Ok) store.update(id) { it.copy(userSafeUploaded = true, status = res.value) }?.let {

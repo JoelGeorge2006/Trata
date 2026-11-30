@@ -79,7 +79,15 @@ class OnlineTest {
         assertEquals(Commands.Command.WAKE, Commands.match("trata bachao"))
         assertEquals(Commands.Command.CANCEL, Commands.match("त्राता रुको"))
         assertEquals(Commands.Command.CANCEL, Commands.match("trata stop"))
-        assertNull(Commands.match("बचाओ"), "every command starts with Trata")
+        // Real IndicConformer output for "त्राता बचाओ" / "ट्राटा बचाओ" (macOS Lekha voice): the first letter is lost.
+        assertEquals(Commands.Command.WAKE, Commands.match("्राता बचाओ"))
+        assertEquals(Commands.Command.WAKE, Commands.match("त्राटा बचाओ"))
+        assertEquals(Commands.Command.WAKE, Commands.match("बचाओ बचाओ"))
+        assertEquals(Commands.Command.CANCEL, Commands.match("जाता रुको"))
+        assertEquals(Commands.Command.CANCEL, Commands.match("रुको"))
+        assertNull(Commands.match("बचाओ"), "a single bachao without Trata does not wake")
+        assertNull(Commands.match("वह जाता है"))
+        assertNull(Commands.match("बच्चे को बचाया"), "bachaya (saved) is not a command")
         assertNull(Commands.match("त्राता"))
         assertNull(Commands.match("आज मौसम अच्छा है"))
     }
@@ -180,6 +188,9 @@ class OnlineTest {
     }
 
     private suspend fun runFlow(api: SosApi, text: String?, rec: Recorder, c: OnlineContext = ctx): SosRecord =
+        runFlowOrNull(api, text, rec, c)!!
+
+    private suspend fun runFlowOrNull(api: SosApi, text: String?, rec: Recorder, c: OnlineContext = ctx): SosRecord? =
         OnlineSosFlow(
             FakeEars(text), mouth, api, { to, t -> rec.sms += to to t; true }, { rec.calls += it; true },
             object : SosStore { override suspend fun save(r: SosRecord) { rec.saved += r } },
@@ -207,6 +218,7 @@ class OnlineTest {
         assertTrue(!r.uploaded && r.smsSent && r.called)
         assertEquals("+919800000000", rec.sms.single().first)
         assertTrue(rec.sms.single().second.startsWith("TRATA SOS 6f1c2a CRIT collapse P3 I1 F3 DIAB 14:03"))
+        assertTrue(rec.sms.single().second.contains("MSG: बचाओ"), "the spoken message goes in the SMS")
     }
 
     @Test

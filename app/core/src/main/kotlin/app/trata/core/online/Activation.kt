@@ -88,24 +88,46 @@ class Activation(private val countdownMs: Long = COUNTDOWN_MS, private val toget
     }
 }
 
-/** Wake / cancel phrase matching on a short recognised segment (every command starts with "Trata"). */
+/**
+ * Wake / cancel phrase matching on a short recognised segment (≤ 3 s).
+ *
+ * IndicConformer writes "Trata" inconsistently ("्राता बचाओ", "त्राता", "ट्राटा", "जाता रुको"), so:
+ * - WAKE: a Trata-like word followed (within 2 words) by "bachao", or "bachao" said twice ("बचाओ बचाओ").
+ * - CANCEL: "ruko" / "roko" / "stop" anywhere in the segment. Cancel only acts during the countdown, so it doesn't
+ *   need "Trata" (a missed cancel would send an SOS the user didn't want).
+ */
 object Commands {
-    private val trata = listOf("त्राता", "ट्राटा", "त्राटा", "ट्राता", "त्रता", "ट्रटा", "त्राथा", "trata", "traata", "tratta")
-    private val bachao = listOf("बचाओ", "बचाव", "बचा", "बचाओं", "bachao", "bachaao", "bachaw")
-    private val stop = listOf("रुको", "रूको", "रुक", "स्टॉप", "स्टोप", "ruko", "rukho", "stop")
+    private val bachao = listOf("बचाओ", "बचाव", "बचओ", "बचाओं", "बचा", "bachao", "bachaao", "bachaw", "bacha")
+    private val stop = listOf("रुको", "रूको", "रुकिए", "रोको", "रोक", "स्टॉप", "स्टोप", "ruko", "rukho", "roko", "stop")
+    private val trataParts = listOf("त्रात", "त्राट", "ट्राट", "ट्रात", "राता", "राटा", "्राता", "्राटा", "trat", "traat", "tratt")
+    private const val TRATA = "त्राता"
 
     enum class Command { WAKE, CANCEL }
 
-    /** Returns WAKE / CANCEL if the segment holds "Trata" followed (within 2 words) by the action word. */
+    private fun isBachao(t: String) = bachao.any { t.startsWith(it) }
+
+    fun isTrataLike(t: String): Boolean {
+        if (isBachao(t)) return false
+        if (trataParts.any { t.contains(it) }) return true
+        return t.codePointCount(0, t.length) >= 4 && levenshtein(t.trimStart('\u094D'), TRATA) <= 2
+    }
+
     fun match(text: String): Command? {
         val t = app.trata.core.text.TextNormalizer.tokenize(text)
-        for (i in t.indices) {
-            if (trata.none { t[i].startsWith(it) || it.startsWith(t[i]) && t[i].length >= 4 }) continue
-            for (j in i + 1..minOf(i + 2, t.lastIndex)) {
-                if (stop.any { t[j].startsWith(it) }) return Command.CANCEL
-                if (bachao.any { t[j].startsWith(it) }) return Command.WAKE
-            }
-        }
+        if (t.isEmpty()) return null
+        if (t.any { w -> stop.any { w.startsWith(it) } }) return Command.CANCEL
+        val b = t.indices.filter { isBachao(t[it]) }
+        if (b.size >= 2) return Command.WAKE
+        for (i in b) for (j in maxOf(0, i - 2) until i) if (isTrataLike(t[j])) return Command.WAKE
         return null
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]; d[0] = i
+            for (j in 1..b.length) { val tmp = d[j]; d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1); prev = tmp }
+        }
+        return d[b.length]
     }
 }

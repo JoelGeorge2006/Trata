@@ -62,6 +62,7 @@ class ArmedService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activation = Activation()
     private var sosJob: Job? = null
+    @Volatile private var flow: OnlineSosFlow? = null
     private var countdownJob: Job? = null
     private var screenReceiver: BroadcastReceiver? = null
 
@@ -72,7 +73,7 @@ class ArmedService : Service() {
         val now = System.currentTimeMillis()
         when (intent?.action) {
             ACTION_SOS -> { arm(); handle(synchronized(activation) { activation.screenButton(now) }) }
-            ACTION_CANCEL -> handle(synchronized(activation) { activation.cancel() })
+            ACTION_CANCEL -> cancelSos()
             ACTION_START_NOW -> handle(synchronized(activation) { activation.powerPress(now) })
             ACTION_SAFE -> intent.getStringExtra(EXTRA_ID)?.let { id ->
                 scope.launch { graph.outbox.markSafe(id); say(Utterance.of(Keys.SAFE_NOTED)) }
@@ -121,7 +122,7 @@ class ArmedService : Service() {
         handle(synchronized(activation) {
             when (cmd) {
                 Commands.Command.WAKE -> activation.wakePhrase(now)
-                Commands.Command.CANCEL -> activation.cancel()
+                Commands.Command.CANCEL -> null.also { cancelSos() }
             }
         })
     }
@@ -129,7 +130,9 @@ class ArmedService : Service() {
     private fun handle(a: Activation.Action?) {
         when (a) {
             null -> Unit
-            is Activation.Action.StartCountdown -> startCountdown(a.endsAt)
+            // MVP: no countdown. "Trata bachao" opens the bubble, says "calling for help" and records 10 s;
+            // Cancel / "Trata ruko" during those 10 s stops it.
+            is Activation.Action.StartCountdown -> startSos(a.trigger, golden = false)
             Activation.Action.Cancelled -> {
                 countdownJob?.cancel()
                 graph.countdownEndsAt.value = null
@@ -168,9 +171,30 @@ class ArmedService : Service() {
         }
     }
 
+    /** Cancel while recording: nothing is sent, no call. */
+    private fun cancelSos() {
+        val f = flow ?: return
+        if (graph.online.value.status !in setOf(app.trata.core.online.OnlineStatus.PROMPTING, app.trata.core.online.OnlineStatus.LISTENING)) return
+        f.cancel()
+        sosJob?.cancel()
+        Log.i(TAG, "SOS cancelled by the user")
+    }
+
+    private fun openOverlay() {
+        // Works from the background with the "display over other apps" permission; the full-screen
+        // notification covers the locked screen.
+        runCatching {
+            startActivity(Intent(this, app.trata.phone.ui.SosOverlayActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        }.onFailure { Log.w(TAG, "overlay start blocked: ${it.javaClass.simpleName}") }
+    }
+
     private fun startSos(trigger: String, golden: Boolean) {
         if (sosJob?.isActive == true) return
         val g = graph
+        g.online.value = app.trata.core.online.OnlineState(status = app.trata.core.online.OnlineStatus.PROMPTING)
+        openOverlay()
+        showCountdown()
         sosJob = scope.launch {
             val wl = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "trata:sos").apply { acquire(3 * 60_000L) }
@@ -189,16 +213,32 @@ class ArmedService : Service() {
                 }
                 val goldenFile = listOf(File(filesDir, "golden/hi.wav"), File(getExternalFilesDir("golden"), "hi.wav")).firstOrNull { it.isFile } ?: File(filesDir, "golden/hi.wav")
                 val ears = if (golden && goldenFile.isFile) WavEars(g.engines, goldenFile) else g.ears
-                val record = OnlineSosFlow(
+                val f = OnlineSosFlow(
                     ears = ears, mouth = g.mouth, api = g.api, sms = AndroidSms(this@ArmedService),
                     dialer = AndroidDialer(this@ArmedService), store = g.sosStore, ctx = ctx, clock = Clock { nowNanos() },
                     onState = { g.online.value = it }, log = { Log.w(TAG, it) },
-                ).run(trigger)
-                g.outbox.onNewSos(record)
+                )
+                flow = f
+                val record = f.run(trigger)
+                if (record != null) g.outbox.onNewSos(record)
+                else {
+                    g.online.value = app.trata.core.online.OnlineState()
+                    app.trata.phone.ui.SosOverlayActivity.finishIfOpen()
+                    say(Utterance.of(Keys.CANCELLED))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                g.online.value = app.trata.core.online.OnlineState()
+                app.trata.phone.ui.SosOverlayActivity.finishIfOpen()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { say(Utterance.of(Keys.CANCELLED)) }
             } finally {
+                flow = null
+                dismissCountdown()
                 if (wl.isHeld) wl.release()
                 synchronized(activation) { activation.finished() }
-                if (g.armed.value && g.settings.get().wakeEnabled) g.wake.start(scope)
+                // NonCancellable: after a user cancel this coroutine is cancelled, and the wake listener must still restart.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (g.armed.value && g.settings.get().wakeEnabled) g.wake.start(scope)
+                }
             }
         }
     }
@@ -222,12 +262,12 @@ class ArmedService : Service() {
 
     private fun showCountdown() {
         val full = PendingIntent.getActivity(
-            this, 3, Intent(this, CountdownActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+            this, 3, Intent(this, app.trata.phone.ui.SosOverlayActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(this, CHANNEL_ALERT)
             .setSmallIcon(R.drawable.ic_trata)
-            .setContentTitle("SOS in 10 seconds")
-            .setContentText("Say \"Trata ruko\" or tap Cancel")
+            .setContentTitle("Trata: calling for help")
+            .setContentText("Speak now: what happened?")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setFullScreenIntent(full, true)
@@ -238,8 +278,6 @@ class ArmedService : Service() {
             // countdown screen; "Trata ruko" and the power button also work.
             .build()
         getSystemService(NotificationManager::class.java).notify(COUNTDOWN_ID, n)
-        // Open the screen directly too (allowed while our UI is visible; otherwise the full-screen intent does it).
-        runCatching { startActivity(Intent(this, CountdownActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     private fun dismissCountdown() {

@@ -29,7 +29,8 @@ interface Ears {
     suspend fun listen(spec: ListenSpec, onEvent: (EarEvent) -> Unit = {}): Heard
 }
 
-data class ListenSpec(val noSpeechTimeoutMs: Long, val maxSpeechMs: Long)
+/** [fixedMs]: record exactly this long (no VAD), e.g. the 10 s SOS message. */
+data class ListenSpec(val noSpeechTimeoutMs: Long, val maxSpeechMs: Long, val fixedMs: Long? = null)
 
 enum class EarEvent { SPEECH_STARTED, SPEECH_ENDED }
 
@@ -38,6 +39,8 @@ data class Heard(
     val speechEndNanos: Long? = null,
     val asrDoneNanos: Long? = null,
     val audioMs: Long = 0,
+    /** Local WAV of what was recorded (uploaded later by the outbox). */
+    val audioFile: String? = null,
 )
 
 /** TTS or clip player. [say] returns when playback has finished (or failed). */

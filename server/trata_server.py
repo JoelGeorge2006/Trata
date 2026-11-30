@@ -27,6 +27,11 @@ from typing import Any, Optional
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+try:
+    from . import analysis
+except ImportError:  # run as a plain module
+    import analysis  # type: ignore
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -84,6 +89,7 @@ _db.executescript(
         state TEXT NOT NULL, received_at TEXT NOT NULL, user_safe INTEGER NOT NULL DEFAULT 0, ack TEXT,
         closed_at TEXT, close_reason TEXT, updated_at TEXT NOT NULL, last_location TEXT, last_battery_pct INTEGER,
         last_update_at TEXT, sms_fallback_sent INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS extra (sos_id TEXT PRIMARY KEY, audio_path TEXT, analysis TEXT, context TEXT);
     CREATE TABLE IF NOT EXISTS updates (id TEXT PRIMARY KEY, sos_id TEXT NOT NULL, body TEXT NOT NULL,
         received_at TEXT NOT NULL);
     """
@@ -175,10 +181,55 @@ def status_json(s: sqlite3.Row) -> dict:
     }
 
 
+AUDIO_DIR = Path(os.environ.get("AUDIO_DIR", str(HERE / "audio")))
+AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def extra(sid: str) -> dict:
+    e = q("SELECT * FROM extra WHERE sos_id=?", (sid,), one=True)
+    if not e:
+        return {"has_audio": False, "analysis": None, "context": None}
+    return {"has_audio": bool(e["audio_path"]), "analysis": json.loads(e["analysis"]) if e["analysis"] else None,
+            "context": json.loads(e["context"]) if e["context"] else None}
+
+
+def set_extra(sid: str, **kv) -> None:
+    q("INSERT OR IGNORE INTO extra(sos_id) VALUES(?)", (sid,))
+    for k, v in kv.items():
+        q(f"UPDATE extra SET {k}=? WHERE sos_id=?", (v if isinstance(v, (str, type(None))) else json.dumps(v, ensure_ascii=False), sid))
+
+
+def push(kind: str, sid: str) -> None:
+    """Broadcast from a worker thread."""
+    if _loop:
+        asyncio.run_coroutine_threadsafe(broadcast(kind, sid), _loop)
+
+
+def bg_context(sid: str, lat: float, lon: float) -> None:
+    set_extra(sid, context=analysis.context(lat, lon))
+    push("sos.updated", sid)
+
+
+def bg_audio(sid: str, path: str) -> None:
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not s:
+        return
+    req = json.loads(s["request"])
+    set_extra(sid, analysis={"status": "analysing"})
+    push("sos.updated", sid)
+    sp = analysis.speech(path)
+    tn = analysis.tone(path, sp.get("words_per_sec"))
+    ctx = extra(sid).get("context") or {}
+    isu = analysis.issue(sp.get("english", ""), (req.get("fields") or {}).get("crisis"), ctx)
+    set_extra(sid, analysis={"status": "done", "speech": sp, "tone": tn, "issue": isu})
+    print(f"{now()} SOS {sid[:6]} analysed: {sp.get('language')} tone={tn.get('label')} issue={isu.get('label')}")
+    push("sos.updated", sid)
+
+
 def card_json(s: sqlite3.Row) -> dict:
     u = q("SELECT * FROM users WHERE id=?", (s["user_id"],), one=True)
     req = json.loads(s["request"])
-    return {
+    return {**extra(s["id"]), "profile": profile_json(s["user_id"]),
         **req, **status_json(s), "source": "internet",
         "user": {"name": u["name"], "phone": u["phone"]} if u else None,
         "last_location": json.loads(s["last_location"]) if s["last_location"] else req.get("location"),
@@ -200,6 +251,7 @@ _loop: Optional[asyncio.AbstractEventLoop] = None
 async def _startup() -> None:
     global _loop
     _loop = asyncio.get_running_loop()
+    threading.Thread(target=analysis.warm_up, daemon=True).start()
     print(f"Trata API ready. Responder login '{RESPONDER_USERNAME}', responder phone ends ...{RESPONDER_PHONE[-4:]}")
 
 
@@ -311,6 +363,9 @@ async def create_sos(req: Request):
         (sid, u["id"], json.dumps(b, ensure_ascii=False), "open", t, t, b.get("battery_pct"), int(bool(b.get("sms_fallback_sent")))),
     )
     print(f"{t} NEW SOS {sid[:6]} urgency={b.get('urgency')} crisis={f.get('crisis')}")
+    loc = b.get("location") or {}
+    if isinstance(loc.get("lat"), (int, float)) and isinstance(loc.get("lon"), (int, float)):
+        threading.Thread(target=bg_context, args=(sid, float(loc["lat"]), float(loc["lon"])), daemon=True).start()
     await broadcast("sos.created", sid)
     return JSONResponse(status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True)), status_code=201)
 
@@ -350,6 +405,33 @@ async def sos_update(sid: str, req: Request):
         q(f"UPDATE sos SET {', '.join(sets)} WHERE id=?", (*args, sid))
         await broadcast("sos.updated", sid)
     return status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True))
+
+
+@app.post("/api/sos/{sid}/audio")
+async def sos_audio(sid: str, req: Request):
+    """The 10 s SOS message (16-bit WAV). Stored, then translated + analysed in the background."""
+    s, e = owned(req, sid)
+    if e:
+        return e
+    data = await req.body()
+    if len(data) < 44 or len(data) > 3_000_000 or data[:4] != b"RIFF":
+        return err("validation_error", "expected a WAV up to 3 MB", 422)
+    path = AUDIO_DIR / f"{sid}.wav"
+    path.write_bytes(data)
+    set_extra(sid, audio_path=str(path))
+    threading.Thread(target=bg_audio, args=(sid, str(path)), daemon=True).start()
+    await broadcast("sos.updated", sid)
+    return status_json(s)
+
+
+@app.get("/api/sos/{sid}/audio")
+async def get_audio(sid: str, req: Request):
+    if not responder_ok(req):
+        return err("forbidden", "responder login required", 403)
+    e = q("SELECT audio_path FROM extra WHERE sos_id=?", (sid,), one=True)
+    if not e or not e["audio_path"] or not Path(e["audio_path"]).is_file():
+        return err("not_found", "no audio", 404)
+    return FileResponse(e["audio_path"], media_type="audio/wav")
 
 
 @app.get("/api/sos/{sid}/status")
@@ -454,6 +536,11 @@ async def ws(websocket: WebSocket):
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "time": now()}
+
+
+@app.get("/logo.jpg")
+async def logo():
+    return FileResponse(HERE / "logo.jpg", media_type="image/jpeg")
 
 
 @app.get("/")

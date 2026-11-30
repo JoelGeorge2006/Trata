@@ -52,15 +52,20 @@ class WakeListener(
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 if (engines.recognizer == null) { delay(1_000); continue }
-                val rec = ears.recordUtterance(ListenSpec(noSpeechTimeoutMs = 30_000, maxSpeechMs = 3_000), minSilenceS = 0.4f)
+                val rec = ears.recordUtterance(ListenSpec(noSpeechTimeoutMs = 30_000, maxSpeechMs = 5_000), minSilenceS = 0.4f)
                 if (rec == null) { delay(50); continue } // silence window or mic busy
-                val samples = rec.first
+                // The phrase is short: decode at most the last 3 s of a segment (noise can make segments run long).
+                val samples = rec.first.let { if (it.size > Engines.SAMPLE_RATE * 3) it.copyOfRange(it.size - Engines.SAMPLE_RATE * 3, it.size) else it }
                 stats.value = stats.value.copy(segments = stats.value.segments + 1)
-                if (samples.size > Engines.SAMPLE_RATE * 3 || samples.size < Engines.SAMPLE_RATE / 3) continue
+                if (samples.size < Engines.SAMPLE_RATE / 4) continue
                 val t0 = System.nanoTime()
                 val text = engines.transcribe(samples) ?: continue
                 val ms = (System.nanoTime() - t0) / 1_000_000
                 val cmd = Commands.match(text)
+                if (app.trata.phone.BuildConfig.DEBUG) {
+                    Log.d(TAG, "segment ${rec.first.size / 16} ms → \"$text\" → $cmd")
+                    runCatching { app.trata.phone.audio.Wav.write(File(context.getExternalFilesDir("wake"), "${System.currentTimeMillis()}.wav"), rec.first) }
+                }
                 stats.value = stats.value.copy(
                     decoded = stats.value.decoded + 1, asrMsTotal = stats.value.asrMsTotal + ms,
                     wakes = stats.value.wakes + if (cmd == Commands.Command.WAKE) 1 else 0,

@@ -34,6 +34,9 @@ class HttpApi(private val baseUrl: suspend () -> String?, private val token: sus
 
     override suspend fun status(sosId: String): ApiResult<SosStatus> = call("GET", "/api/sos/$sosId/status", null, SosStatus.serializer())
 
+    override suspend fun uploadAudio(sosId: String, wav: ByteArray): ApiResult<SosStatus> =
+        raw("/api/sos/$sosId/audio", wav, "audio/wav", SosStatus.serializer())
+
     suspend fun login(r: LoginRequest): ApiResult<AuthResponse> =
         call("POST", "/api/auth/login", ApiJson.encodeToString(LoginRequest.serializer(), r), AuthResponse.serializer(), auth = false)
 
@@ -46,6 +49,24 @@ class HttpApi(private val baseUrl: suspend () -> String?, private val token: sus
         call("PUT", "/api/me/profile", ApiJson.encodeToString(ApiProfile.serializer(), p), ApiProfile.serializer())
 
     suspend fun logout(): ApiResult<Unit> = call("POST", "/api/auth/logout", "{}", null)
+
+    private suspend fun <T> raw(path: String, bytes: ByteArray, type: String, ser: KSerializer<T>): ApiResult<T> = withContext(Dispatchers.IO) {
+        val base = baseUrl()?.trimEnd('/') ?: return@withContext ApiResult.Network("no server URL set")
+        val conn = try { URL(base + path).openConnection() as HttpURLConnection } catch (e: Exception) { return@withContext ApiResult.Network("bad URL") }
+        try {
+            conn.requestMethod = "POST"; conn.connectTimeout = 8_000; conn.readTimeout = 30_000; conn.doOutput = true
+            conn.setRequestProperty("Content-Type", type)
+            token()?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { it.readBytes().decodeToString() } ?: ""
+            Log.i(TAG, "POST ${path.substringAfterLast('/')} (${bytes.size} B) → $code")
+            if (code in 200..299) ApiResult.Ok(ApiJson.decodeFromString(ser, text)) else ApiResult.Http(code, null)
+        } catch (e: Exception) {
+            ApiResult.Network(e.javaClass.simpleName)
+        } finally { conn.disconnect() }
+    }
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> call(

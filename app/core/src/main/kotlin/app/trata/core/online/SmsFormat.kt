@@ -32,4 +32,11 @@ object SmsFormat {
         val ascii = text.filter { it.code in 0x20..0x7E }
         return if (ascii.length <= MAX) ascii else ascii.take(MAX)
     }
+
+    /** No mobile data: the ASCII summary plus what the user said (the 10 s message, as text). Sent as multipart. */
+    fun withMessage(id: String, alert: TrataAlert, hhmm: String, transcript: String?): String {
+        val head = build(id, alert, hhmm)
+        val said = transcript?.trim()?.take(240)?.takeIf { it.isNotEmpty() } ?: return head
+        return "$head\nMSG: $said"
+    }
 }

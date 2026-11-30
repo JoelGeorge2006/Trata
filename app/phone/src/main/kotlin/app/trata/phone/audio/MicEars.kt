@@ -31,19 +31,57 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
 
     @SuppressLint("MissingPermission")
     override suspend fun listen(spec: ListenSpec, onEvent: (EarEvent) -> Unit): Heard = withContext(Dispatchers.IO) {
-        val rec = recordUtterance(spec, onEvent) ?: return@withContext Heard(null)
+        val rec = (if (spec.fixedMs != null) recordFixed(spec.fixedMs!!, onEvent) else recordUtterance(spec, onEvent))
+            ?: return@withContext Heard(null)
         val (samples, speechEnd) = rec
         val text = engines.transcribe(samples)
         val asrDone = nowNanos()
+        var path: String? = null
         saveDir?.let { dir ->
             runCatching {
                 val name = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date())
-                Wav.write(File(dir, "$name.wav"), samples)
+                val f = File(dir, "$name.wav")
+                Wav.write(f, samples)
                 File(dir, "$name.txt").writeText(text ?: "")
+                path = f.absolutePath
             }
         }
         Log.i(TAG, "heard ${samples.size / 16} ms in ${(asrDone - speechEnd) / 1_000_000} ms ASR: $text")
-        Heard(text, speechEndNanos = speechEnd, asrDoneNanos = asrDone, audioMs = samples.size / 16L)
+        Heard(text?.takeIf { it.isNotBlank() }, speechEndNanos = speechEnd, asrDoneNanos = asrDone, audioMs = samples.size / 16L, audioFile = path)
+    }
+
+    /** Record exactly [ms] (the 10 s SOS message). Returns null only if the mic can't be opened. */
+    @SuppressLint("MissingPermission")
+    suspend fun recordFixed(ms: Long, onEvent: (EarEvent) -> Unit = {}): Pair<FloatArray, Long>? = withContext(Dispatchers.IO) {
+        val minBuf = AudioRecord.getMinBufferSize(Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val record = try {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, Engines.VAD_WINDOW * 2 * 8))
+        } catch (e: Exception) { Log.e(TAG, "mic unavailable: $e"); return@withContext null }
+        if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return@withContext null }
+        val total = (Engines.SAMPLE_RATE * ms / 1000).toInt()
+        val out = FloatArray(total)
+        val pcm = ShortArray(Engines.VAD_WINDOW)
+        var got = 0
+        try {
+            record.startRecording()
+            onEvent(EarEvent.SPEECH_STARTED)
+            while (got < total) {
+                ensureActive()
+                val n = record.read(pcm, 0, minOf(pcm.size, total - got), AudioRecord.READ_BLOCKING)
+                if (n <= 0) break
+                var peak = 0f
+                for (i in 0 until n) { val v = pcm[i] / 32768f; out[got + i] = v; peak = maxOf(peak, kotlin.math.abs(v)) }
+                lastLevel = peak
+                got += n
+            }
+        } finally {
+            runCatching { record.stop() }
+            record.release()
+            lastLevel = 0f
+        }
+        onEvent(EarEvent.SPEECH_ENDED)
+        out.copyOf(got) to nowNanos()
     }
 
     /** Record one utterance. Returns (samples, end-of-speech time) or null for silence / no mic. */
@@ -52,11 +90,12 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
         withContext(Dispatchers.IO) {
             val vad = runCatching { engines.newVad(minSilenceS, spec.maxSpeechMs / 1000f) }
                 .getOrElse { Log.e(TAG, "VAD unavailable: $it"); return@withContext null }
-            val minBuf = AudioRecord.getMinBufferSize(Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+            // 16-bit PCM: PCM_FLOAT capture on the CMF Phone 2 Pro (MediaTek) came out slowed ~2.4x (wrong rate).
+            val minBuf = AudioRecord.getMinBufferSize(Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             val record = try {
                 AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION, Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, Engines.VAD_WINDOW * 4 * 8),
+                    AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, Engines.VAD_WINDOW * 2 * 8),
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "mic unavailable: $e"); vad.release(); return@withContext null
@@ -64,7 +103,9 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 Log.e(TAG, "mic not initialised"); record.release(); vad.release(); return@withContext null
             }
+            if (record.sampleRate != Engines.SAMPLE_RATE) Log.w(TAG, "mic sample rate ${record.sampleRate}")
             val chunk = FloatArray(Engines.VAD_WINDOW)
+            val pcm = ShortArray(Engines.VAD_WINDOW)
             val t0 = nowNanos()
             var startedAt = 0L
             var started = false
@@ -73,8 +114,9 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
                 record.startRecording()
                 while (true) {
                     ensureActive()
-                    val n = record.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
+                    val n = record.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
                     if (n <= 0) { Log.w(TAG, "mic read $n"); break }
+                    for (i in 0 until n) chunk[i] = pcm[i] / 32768f
                     var peak = 0f
                     for (i in 0 until n) peak = maxOf(peak, kotlin.math.abs(chunk[i]))
                     lastLevel = peak
@@ -115,6 +157,6 @@ class WavEars(private val engines: Engines, private val file: File) : Ears {
         onEvent(EarEvent.SPEECH_ENDED)
         val end = nowNanos()
         val text = engines.transcribe(samples)
-        Heard(text, speechEndNanos = end, asrDoneNanos = nowNanos(), audioMs = samples.size / 16L)
+        Heard(text, speechEndNanos = end, asrDoneNanos = nowNanos(), audioMs = samples.size / 16L, audioFile = file.absolutePath)
     }
 }

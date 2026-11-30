@@ -1,0 +1,191 @@
+"""
+Responder-side analysis of an SOS (runs on the base-station laptop, in the background):
+- speech: Whisper (faster-whisper "small", int8, local) detects the language and translates the 10 s message to English;
+- tone: loudness, pitch variation and speaking rate -> panicked / distressed / weak / calm;
+- issue: keywords in the English text + the phone's own extraction + weather context -> most likely emergency;
+- context: Open-Meteo weather + 2-day forecast and USGS earthquakes near the GPS fix (no API keys).
+Every function returns plain dicts and never raises.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import wave
+from typing import Any, Optional
+
+import httpx
+import numpy as np
+
+_model = None
+_model_lock = threading.Lock()
+
+
+def _whisper():
+    global _model
+    with _model_lock:
+        if _model is None:
+            from faster_whisper import WhisperModel
+            _model = WhisperModel("small", device="cpu", compute_type="int8")
+        return _model
+
+
+def warm_up() -> None:
+    try:
+        _whisper()
+    except Exception as e:  # pragma: no cover
+        print(f"whisper unavailable: {e}")
+
+
+def _read_wav(path: str) -> tuple[np.ndarray, int]:
+    with wave.open(path) as w:
+        sr = w.getframerate()
+        ch = w.getnchannels()
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    return x, sr
+
+
+LANG_NAMES = {"hi": "Hindi", "ta": "Tamil", "en": "English", "bn": "Bengali", "te": "Telugu", "mr": "Marathi", "gu": "Gujarati",
+              "kn": "Kannada", "ml": "Malayalam", "pa": "Punjabi", "ur": "Urdu", "ne": "Nepali", "or": "Odia"}
+
+
+def speech(path: str) -> dict:
+    try:
+        x, sr = _read_wav(path)
+        m = _whisper()
+        segs, info = m.transcribe(x, task="translate", beam_size=1, vad_filter=True)
+        segs = list(segs)
+        english = " ".join(s.text.strip() for s in segs).strip()
+        words = sum(len(s.text.split()) for s in segs)
+        spoken = sum(max(0.0, s.end - s.start) for s in segs)
+        return {
+            "language": info.language, "language_name": LANG_NAMES.get(info.language, info.language),
+            "language_prob": round(float(info.language_probability), 2), "english": english,
+            "words_per_sec": round(words / spoken, 2) if spoken > 0.5 else None,
+        }
+    except Exception as e:
+        return {"error": f"speech analysis failed: {type(e).__name__}"}
+
+
+def tone(path: str, words_per_sec: Optional[float]) -> dict:
+    try:
+        x, sr = _read_wav(path)
+        frame = int(sr * 0.032)
+        rms, pitches = [], []
+        for i in range(0, len(x) - 1024, frame):
+            f = x[i:i + 1024]
+            r = float(np.sqrt((f ** 2).mean()))
+            rms.append(r)
+            if r < 0.01:
+                continue
+            f = f - f.mean()
+            c = np.correlate(f, f, "full")[1023:]
+            lo, hi = int(sr / 400), int(sr / 70)
+            k = lo + int(np.argmax(c[lo:hi]))
+            if c[k] > 0.3 * c[0]:
+                pitches.append(sr / k)
+        rms_a = np.array(rms) if rms else np.zeros(1)
+        voiced = float((rms_a > 0.02).mean())
+        loud_db = 20 * math.log10(max(float(np.percentile(rms_a, 90)), 1e-5))
+        pv = float(np.std(pitches) / np.mean(pitches)) if len(pitches) > 5 else 0.0
+        score = 0.0
+        reasons = []
+        if loud_db > -18: score += 1; reasons.append("loud / shouting")
+        if pv > 0.22: score += 1; reasons.append("unsteady, rising pitch")
+        if words_per_sec and words_per_sec > 3.0: score += 1; reasons.append("fast speech")
+        if voiced < 0.15: label = "silent / unable to speak"; reasons.append("almost no speech")
+        elif loud_db < -32: label = "weak / faint (possibly injured or trapped)"; reasons.append("very quiet voice")
+        elif score >= 2: label = "panicked"
+        elif score == 1: label = "distressed"
+        else: label = "calm"
+        return {"label": label, "loudness_db": round(loud_db, 1), "pitch_variation": round(pv, 2), "speech_fraction": round(voiced, 2), "reasons": reasons}
+    except Exception as e:
+        return {"label": "unknown", "error": type(e).__name__}
+
+
+ISSUES = [
+    ("fire", ["fire", "burning", "smoke", "flames", "burn"]),
+    ("gas_leak", ["gas", "smell", "leak", "chemical"]),
+    ("flood", ["flood", "water", "drowning", "rising", "rain"]),
+    ("collapse", ["collapse", "collapsed", "building fell", "building has fallen", "fell down", "debris", "roof", "wall fell", "rubble", "building"]),
+    ("earthquake", ["earthquake", "tremor", "shaking"]),
+    ("landslide", ["landslide", "mud", "hill", "mountain fell"]),
+    ("trapped", ["trapped", "stuck", "can't get out", "cannot get out", "locked"]),
+    ("medical", ["heart", "breath", "breathing", "unconscious", "fainted", "bleeding", "blood", "pain", "injured", "hurt", "pregnant", "sugar", "insulin"]),
+    ("cyclone", ["storm", "cyclone", "wind", "typhoon"]),
+    ("stampede", ["stampede", "crowd", "crushed"]),
+    ("assault", ["attack", "attacked", "beating", "assault", "kidnap", "robbery", "help me he"]),
+]
+
+
+def issue(english: str, phone_crisis: Optional[str], ctx: dict) -> dict:
+    text = (english or "").lower()
+    scores: dict[str, float] = {}
+    reasons: dict[str, list] = {}
+    for label, kws in ISSUES:
+        hits = [k for k in kws if k in text]
+        if hits:
+            scores[label] = scores.get(label, 0) + len(hits)
+            reasons.setdefault(label, []).append("said: " + ", ".join(hits[:3]))
+    if phone_crisis:
+        scores[phone_crisis] = scores.get(phone_crisis, 0) + 1.5
+        reasons.setdefault(phone_crisis, []).append("phone keyword extraction")
+    w = (ctx or {}).get("weather") or {}
+    if w.get("heavy_rain_risk"):
+        scores["flood"] = scores.get("flood", 0) + (0.8 if "flood" in scores else 0.3)
+        reasons.setdefault("flood", []).append("heavy rain at location")
+    if (ctx or {}).get("quakes"):
+        scores["earthquake"] = scores.get("earthquake", 0) + (1.0 if "earthquake" in scores or "collapse" in scores else 0.4)
+        reasons.setdefault("earthquake", []).append("recent earthquake nearby")
+    if not scores:
+        return {"label": "unclear", "confidence": 0.0, "reasons": ["no clear keywords"]}
+    best = max(scores, key=scores.get)
+    total = sum(scores.values())
+    return {"label": best, "confidence": round(scores[best] / total, 2), "reasons": reasons[best],
+            "others": sorted([k for k in scores if k != best], key=lambda k: -scores[k])[:2]}
+
+
+WMO = {0: "clear", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle",
+       61: "light rain", 63: "rain", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain", 71: "snow", 73: "snow", 75: "heavy snow",
+       80: "rain showers", 81: "heavy showers", 82: "violent showers", 95: "thunderstorm", 96: "thunderstorm + hail", 99: "severe thunderstorm"}
+
+
+def context(lat: float, lon: float) -> dict:
+    out: dict[str, Any] = {"lat": lat, "lon": lon}
+    try:
+        r = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=8, params={
+            "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2,
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure",
+            "daily": "weather_code,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,temperature_2m_max,temperature_2m_min",
+        })
+        d = r.json()
+        c, day = d.get("current", {}), d.get("daily", {})
+        rain2d = sum(x or 0 for x in day.get("precipitation_sum", [])[:2])
+        gust = max([x or 0 for x in day.get("wind_gusts_10m_max", [])[:2]] or [0])
+        codes = day.get("weather_code", [])[:2]
+        alerts = []
+        if rain2d >= 50: alerts.append(f"Heavy rain forecast: {rain2d:.0f} mm in 48 h (flood risk)")
+        if gust >= 70: alerts.append(f"Strong wind gusts up to {gust:.0f} km/h (storm risk)")
+        if any(code in (95, 96, 99) for code in codes): alerts.append("Thunderstorm forecast")
+        if (c.get("temperature_2m") or 0) >= 42: alerts.append("Extreme heat")
+        out["weather"] = {
+            "now": WMO.get(c.get("weather_code"), str(c.get("weather_code"))), "temp_c": c.get("temperature_2m"),
+            "feels_like_c": c.get("apparent_temperature"), "humidity": c.get("relative_humidity_2m"), "precip_mm": c.get("precipitation"),
+            "wind_kmh": c.get("wind_speed_10m"), "gust_kmh": c.get("wind_gusts_10m"), "pressure_hpa": c.get("surface_pressure"),
+            "forecast_48h_rain_mm": round(rain2d, 1), "forecast_max_gust_kmh": gust,
+            "forecast": [WMO.get(x, str(x)) for x in codes], "alerts": alerts, "heavy_rain_risk": rain2d >= 50,
+        }
+    except Exception as e:
+        out["weather"] = {"error": f"weather unavailable ({type(e).__name__})"}
+    try:
+        from datetime import datetime, timedelta, timezone
+        since = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S")
+        r = httpx.get("https://earthquake.usgs.gov/fdsnws/event/1/query", timeout=8, params={
+            "format": "geojson", "latitude": lat, "longitude": lon, "maxradiuskm": 500, "minmagnitude": 3.0, "starttime": since,
+        })
+        feats = r.json().get("features", [])[:5]
+        out["quakes"] = [{"mag": f["properties"]["mag"], "place": f["properties"]["place"], "time_ms": f["properties"]["time"]} for f in feats]
+    except Exception:
+        out["quakes"] = []
+    return out

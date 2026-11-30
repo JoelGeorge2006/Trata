@@ -73,8 +73,9 @@ class AndroidDialer(private val context: Context) : Dialer {
 class AndroidSms(private val context: Context) : SmsSender {
     override fun send(to: String, text: String): Boolean = try {
         val sm = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
-        sm.sendTextMessage(to, null, text, null, null)
-        Log.i("Trata/SMS", "fallback SMS handed to the radio (${text.length} chars)")
+        val parts = sm.divideMessage(text)
+        if (parts.size <= 1) sm.sendTextMessage(to, null, text, null, null) else sm.sendMultipartTextMessage(to, null, parts, null, null)
+        Log.i("Trata/SMS", "fallback SMS handed to the radio (${text.length} chars, ${parts.size} part(s))")
         true
     } catch (e: Exception) {
         Log.e("Trata/SMS", "SMS failed: ${e.javaClass.simpleName}")

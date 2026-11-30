@@ -32,8 +32,11 @@ interface SosApi {
     suspend fun create(req: SosRequest): ApiResult<SosStatus>
     suspend fun update(sosId: String, req: UpdateRequest): ApiResult<SosStatus>
     suspend fun status(sosId: String): ApiResult<SosStatus>
+    /** Upload the recorded 10 s message (16 kHz mono WAV). */
+    suspend fun uploadAudio(sosId: String, wav: ByteArray): ApiResult<SosStatus> = ApiResult.Network("unsupported")
 }
 
+/** Sends one (multipart if needed) SMS. */
 fun interface SmsSender { fun send(to: String, text: String): Boolean }
 fun interface Dialer { fun dial(number: String): Boolean }
 
@@ -48,6 +51,8 @@ data class SosRecord(
     val userSafe: Boolean = false,
     val userSafeUploaded: Boolean = false,
     val alert: TrataAlert,
+    val audioPath: String? = null,
+    val audioUploaded: Boolean = false,
 )
 
 interface SosStore {
@@ -99,13 +104,20 @@ class OnlineSosFlow(
         const val UPLOAD_TIMEOUT_MS = 5_000L
         const val NO_SPEECH_MS = 5_000L
         const val MAX_UTTERANCE_MS = 12_000L
+        /** MVP: after "Trata bachao" the next 10 s of audio is the SOS message. */
+        const val RECORD_MS = 10_000L
     }
+
+    @Volatile private var cancelled = false
+
+    /** User cancel (overlay button / "Trata ruko") while recording: nothing is sent, no call. */
+    fun cancel() { cancelled = true }
 
     private val extractor = Extractor(Language.HINDI)
     private var state = OnlineState()
     private fun update(f: (OnlineState) -> OnlineState) { state = f(state); onState(state) }
 
-    suspend fun run(trigger: String): SosRecord {
+    suspend fun run(trigger: String): SosRecord? {
         state = OnlineState()
         var heard = Heard(null)
         try {
@@ -113,7 +125,7 @@ class OnlineSosFlow(
             runCatching { mouth.say(Utterance.of(Keys.PROMPT)) }.onFailure { if (it is CancellationException) throw it }
             update { it.copy(status = OnlineStatus.LISTENING) }
             heard = try {
-                ears.listen(ListenSpec(NO_SPEECH_MS, MAX_UTTERANCE_MS)) { e ->
+                ears.listen(ListenSpec(NO_SPEECH_MS, MAX_UTTERANCE_MS, fixedMs = RECORD_MS)) { e ->
                     if (e == EarEvent.SPEECH_ENDED) update { it.copy(status = OnlineStatus.TRANSCRIBING) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { log("listen failed: $e"); Heard(null) }
@@ -121,6 +133,7 @@ class OnlineSosFlow(
             // Even a cancelled conversation (e.g. service stopping) must still deliver what it can.
             log("cancelled during capture")
         }
+        if (cancelled) { log("cancelled by the user"); return null }
         return withContext(NonCancellable) { deliver(trigger, heard) }
     }
 
@@ -141,7 +154,7 @@ class OnlineSosFlow(
             location = loc.latLon?.let { ApiLocation(it.lat, it.lon, null, loc.ageSeconds, loc.manual) },
             batteryPct = runCatching { ctx.batteryPct() }.getOrNull(),
         )
-        var record = SosRecord(request = req, alert = alert)
+        var record = SosRecord(request = req, alert = alert, audioPath = heard.audioFile)
         safeSave(record)
         update { it.copy(status = OnlineStatus.SENDING, transcript = text ?: "", alert = alert, record = record) }
 
@@ -156,7 +169,8 @@ class OnlineSosFlow(
         } else {
             log("upload failed in $sendMs ms: $r")
             // SMS fallback (the outbox keeps retrying the upload with backoff).
-            val sent = responder != null && runCatching { sms.send(responder, SmsFormat.build(req.id, alert, ctx.hhmm())) }.getOrDefault(false)
+            val sent = responder != null &&
+                runCatching { sms.send(responder, SmsFormat.withMessage(req.id, alert, ctx.hhmm(), text)) }.getOrDefault(false)
             record = record.copy(smsSent = sent)
             update {
                 it.copy(
