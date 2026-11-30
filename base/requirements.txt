@@ -1,0 +1,8 @@
+# Runtime for base/ and sim/ (Python 3.11+). Install with:
+#   python3 -m venv .venv && .venv/bin/pip install -U pip
+#   .venv/bin/pip install -e packet/python -r base/requirements.txt
+fastapi>=0.110
+uvicorn>=0.29
+pyserial>=3.5
+python-multipart>=0.0.9   # form posts from SMS-forwarder apps
+piper-tts>=1.3

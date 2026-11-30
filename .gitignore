@@ -21,3 +21,9 @@ app/models/
 app/testdata/wav/
 *.apk
 app/testdata/golden/
+# base station runtime + large binaries (fetched on the dev machine, never committed)
+base/trata.db*
+base/tiles/*.mbtiles
+base/voices/*.onnx
+base/voices/*.onnx.json
+.pytest_cache/
