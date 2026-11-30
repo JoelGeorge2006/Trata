@@ -9,6 +9,7 @@ Every function returns plain dicts and never raises.
 from __future__ import annotations
 
 import math
+import os
 import threading
 import wave
 from typing import Any, Optional
@@ -29,7 +30,9 @@ def _whisper():
     with _model_lock:
         if _model is None:
             from faster_whisper import WhisperModel
-            for name in ("large-v3-turbo", "small"):
+            # WHISPER_MODEL pins one model (e.g. "small" on a small cloud instance); default prefers large-v3-turbo if cached.
+            pinned = os.environ.get("WHISPER_MODEL", "").strip()
+            for name in ((pinned,) if pinned else ("large-v3-turbo", "small")):
                 try:
                     _model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=True)
                     MODEL_NAME = name
@@ -37,8 +40,8 @@ def _whisper():
                 except Exception:
                     continue
             if _model is None:
-                _model = WhisperModel("small", device="cpu", compute_type="int8")
-                MODEL_NAME = "small"
+                MODEL_NAME = pinned or "small"
+                _model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
             print(f"whisper model: {MODEL_NAME}")
         return _model
 
@@ -59,6 +62,10 @@ def translate_to_english(text: str, source: Optional[str]) -> tuple[Optional[str
         except Exception:
             continue
     return None, "unavailable"
+
+
+def whisper_loaded() -> bool:
+    return _model is not None
 
 
 def warm_up() -> None:

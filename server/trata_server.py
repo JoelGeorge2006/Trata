@@ -28,9 +28,10 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 try:
-    from . import analysis
+    from . import analysis, storage
 except ImportError:  # run as a plain module
     import analysis  # type: ignore
+    import storage  # type: ignore
 
 HERE = Path(__file__).resolve().parent
 
@@ -260,15 +261,20 @@ def bg_context(sid: str, lat: float, lon: float) -> None:
     push("sos.updated", sid)
 
 
-def bg_audio(sid: str, path: str) -> None:
+def bg_audio(sid: str, ref: str) -> None:
     s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
     if not s:
         return
     req = json.loads(s["request"])
     set_extra(sid, analysis={"status": "analysing"})
     push("sos.updated", sid)
-    sp = analysis.speech(path, req.get("transcript"), req.get("language") or "hi")
-    tn = analysis.tone(path, sp.get("words_per_sec"))
+    with storage.local_copy(ref) as path:  # S3: temp download, always removed
+        if not path:
+            set_extra(sid, analysis={"status": "error", "error": "audio unavailable"})
+            push("sos.updated", sid)
+            return
+        sp = analysis.speech(path, req.get("transcript"), req.get("language") or "hi")
+        tn = analysis.tone(path, sp.get("words_per_sec"))
     ctx = extra(sid).get("context") or {}
     isu = analysis.issue(sp.get("english", ""), (req.get("fields") or {}).get("crisis"), ctx)
     set_extra(sid, analysis={"status": "done", "speech": sp, "tone": tn, "issue": isu})
@@ -493,10 +499,13 @@ async def sos_audio(sid: str, req: Request):
     data = await req.body()
     if len(data) < 44 or len(data) > 3_000_000 or data[:4] != b"RIFF":
         return err("validation_error", "expected a WAV up to 3 MB", 422)
-    path = AUDIO_DIR / f"{sid}.wav"
-    path.write_bytes(data)
-    set_extra(sid, audio_path=str(path))
-    threading.Thread(target=bg_audio, args=(sid, str(path)), daemon=True).start()
+    try:
+        ref = await asyncio.to_thread(storage.save, AUDIO_DIR, f"{sid}.wav", data, "audio/wav")
+    except Exception as ex:
+        print(f"{now()} audio store failed for {sid[:6]}: {type(ex).__name__}")
+        return err("storage_error", "could not store audio, retry", 503)
+    set_extra(sid, audio_path=ref)
+    threading.Thread(target=bg_audio, args=(sid, ref), daemon=True).start()
     await broadcast("sos.updated", sid)
     return status_json(s)
 
@@ -506,9 +515,10 @@ async def get_audio(sid: str, req: Request):
     if not responder_ok(req):
         return err("forbidden", "responder login required", 403)
     e = q("SELECT audio_path FROM extra WHERE sos_id=?", (sid,), one=True)
-    if not e or not e["audio_path"] or not Path(e["audio_path"]).is_file():
+    data = await asyncio.to_thread(storage.read, e["audio_path"] if e else None)
+    if data is None:
         return err("not_found", "no audio", 404)
-    return FileResponse(e["audio_path"], media_type="audio/wav")
+    return Response(data, media_type="audio/wav")
 
 
 def bg_message(mid: str, sid: str) -> None:
@@ -517,7 +527,10 @@ def bg_message(mid: str, sid: str) -> None:
     if not m or not s:
         return
     lang = (json.loads(s["request"]).get("language") or "hi")[:5]
-    text = m["text"] or (analysis.transcribe_any(m["audio_path"]) if m["audio_path"] else "")
+    text = m["text"] or ""
+    if not text and m["audio_path"]:
+        with storage.local_copy(m["audio_path"]) as path:
+            text = analysis.transcribe_any(path) if path else ""
     native = analysis.translate(text, lang) if text else None
     q("UPDATE messages SET text=?, text_native=?, lang=?, ready=1 WHERE id=?", (text, native or text, lang, mid))
     q("UPDATE sos SET updated_at=? WHERE id=?", (now(), sid))
@@ -539,9 +552,12 @@ async def post_message(sid: str, req: Request):
         if not 100 < len(data) < 5_000_000:
             return err("validation_error", "audio must be 100 B - 5 MB", 422)
         ext = "webm" if "webm" in ctype else "ogg" if "ogg" in ctype else "m4a" if ("mp4" in ctype or "m4a" in ctype) else "wav"
-        path = AUDIO_DIR / f"msg-{mid}.{ext}"
-        path.write_bytes(data)
-        q("INSERT INTO messages(id,sos_id,at,kind,audio_path) VALUES(?,?,?,?,?)", (mid, sid, now(), "voice", str(path)))
+        try:
+            ref = await asyncio.to_thread(storage.save, AUDIO_DIR, f"msg-{mid}.{ext}", data, ctype.split(";")[0])
+        except Exception as ex:
+            print(f"{now()} message audio store failed: {type(ex).__name__}")
+            return err("storage_error", "could not store audio, retry", 503)
+        q("INSERT INTO messages(id,sos_id,at,kind,audio_path) VALUES(?,?,?,?,?)", (mid, sid, now(), "voice", ref))
     else:
         b = await body(req) or {}
         text = str(b.get("text", "")).strip()[:500]
@@ -560,11 +576,11 @@ async def message_audio(sid: str, mid: str, req: Request):
         if e:
             return e
     m = q("SELECT * FROM messages WHERE id=? AND sos_id=?", (mid, sid), one=True)
-    if not m or not m["audio_path"] or not Path(m["audio_path"]).is_file():
+    data = await asyncio.to_thread(storage.read, m["audio_path"] if m else None)
+    if data is None:
         return err("not_found", "no audio", 404)
-    p = Path(m["audio_path"])
-    mt = {"webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "wav": "audio/wav"}.get(p.suffix[1:], "application/octet-stream")
-    return FileResponse(p, media_type=mt)
+    mt = {"webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "wav": "audio/wav"}.get(m["audio_path"].rsplit(".", 1)[-1], "application/octet-stream")
+    return Response(data, media_type=mt)
 
 
 @app.get("/api/sos/{sid}/status")
@@ -667,8 +683,20 @@ async def ws(websocket: WebSocket):
 
 
 @app.get("/healthz")
-async def healthz():
-    return {"ok": True, "time": now()}
+async def healthz(deep: bool = False):
+    """Liveness (cheap, for the load balancer / Docker). ?deep=1 also checks the database and S3."""
+    out = {"ok": True, "time": now()}
+    if deep:
+        try:
+            q("SELECT 1", one=True)
+            out["db_ok"] = True
+        except Exception:
+            out.update(ok=False, db_ok=False)
+        out.update(await asyncio.to_thread(storage.check))
+        out["whisper_loaded"] = analysis.whisper_loaded()
+        if out.get("s3_ok") is False:
+            out["ok"] = False
+    return out
 
 
 @app.get("/dash.css")

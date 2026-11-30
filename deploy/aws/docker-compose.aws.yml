@@ -1,0 +1,39 @@
+# Production compose for ONE EC2 instance. Data lives on the EBS volume mounted at /srv/trata (survives restarts,
+# redeploys and instance replacement if you re-attach the volume). Audio goes to S3 when S3_BUCKET is set.
+#   HTTP only (quick):  docker compose -f docker-compose.aws.yml up -d
+#   HTTPS (needed for the dashboard's microphone / voice replies):
+#                       docker compose -f docker-compose.aws.yml --profile https up -d
+services:
+  server:
+    image: ${TRATA_IMAGE:?set TRATA_IMAGE=<account>.dkr.ecr.<region>.amazonaws.com/trata-server:<tag>}
+    container_name: trata-server
+    env_file: [.env]
+    environment:
+      DATABASE_PATH: /data/trata.db
+      AUDIO_DIR: /data/audio
+      HF_HOME: /root/.cache/huggingface
+      # Behind Caddy (https profile) uvicorn must trust X-Forwarded-For from the proxy container.
+      FORWARDED_ALLOW_IPS: "*"
+    ports:
+      - "${HTTP_PORT:-8000}:8000"
+    volumes:
+      - /srv/trata/data:/data
+      - /srv/trata/hf-cache:/root/.cache/huggingface
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:-ap-south-1}
+        awslogs-group: /trata/server
+        awslogs-create-group: "true"
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2-alpine
+    container_name: trata-caddy
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN, e.g. 13-233-10-20.sslip.io} --to server:8000
+    ports: ["80:80", "443:443"]
+    volumes:
+      - /srv/trata/caddy:/data
+    depends_on: [server]
+    restart: unless-stopped

@@ -34,3 +34,5 @@ base/voices/*.onnx.json
 **/build/
 **/.gradle/
 **/.kotlin/
+server/.env
+deploy/aws/.env

@@ -127,6 +127,12 @@ docker compose --profile offline up --build base   # exposes dashboard on http:/
 
 ---
 
+## Deploying to AWS
+
+One EC2 instance with Docker, SQLite on a persistent EBS volume, audio in a private S3 bucket, and logs in CloudWatch.
+Copy-paste steps, IAM policy, health checks and rollback: [deploy/aws/README.md](deploy/aws/README.md).
+API smoke test against any running server: `RESPONDER_PASSWORD=... python server/smoke_test.py <url> [--whisper]`.
+
 ## Tests
 
 ```sh

@@ -15,3 +15,9 @@ base/trata.db*
 base/tiles/*.mbtiles
 base/voices/*.onnx
 base/voices/*.onnx.json
+server/.venv/
+server/smoke_test.py
+server/e2e_test.py
+deploy/
+**/build/
+**/.gradle/
