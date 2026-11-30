@@ -27,3 +27,4 @@ base/tiles/*.mbtiles
 base/voices/*.onnx
 base/voices/*.onnx.json
 .pytest_cache/
+*.apk
