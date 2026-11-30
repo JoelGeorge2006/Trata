@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,50 +101,63 @@ private fun Overlay(onCancel: () -> Unit, onDone: () -> Unit) {
     }
     val left = if (st.status == OnlineStatus.LISTENING && startedAt > 0) (10 - (now - startedAt) / 1000).coerceIn(0, 10) else 10
 
-    val (title, sub) = when (st.status) {
-        OnlineStatus.IDLE, OnlineStatus.PROMPTING -> "Calling for help" to "मदद बुला रहे हैं…"
-        OnlineStatus.LISTENING -> "Tell us what happened" to "बोलिए, क्या हुआ?  ·  ${left}s"
-        OnlineStatus.TRANSCRIBING, OnlineStatus.SENDING -> "Sending your SOS" to "भेज रहे हैं…"
-        OnlineStatus.SENT -> "SOS received" to "Calling the rescue team…"
-        OnlineStatus.SMS_ONLY -> "Sent by SMS" to "No internet · calling the rescue team…"
-        OnlineStatus.QUEUED -> "Saved · will send" to "Calling the rescue team…"
-        OnlineStatus.CALLING -> "Calling the rescue team" to "मदद आ रही है"
-        else -> "Trata" to ""
+    var said by remember { mutableStateOf("") }
+    LaunchedEffect(st.transcript) { st.transcript?.takeIf { it.isNotBlank() }?.let { said = it } }
+    val status = when (st.status) {
+        OnlineStatus.IDLE, OnlineStatus.PROMPTING -> "Calling for help · मदद बुला रहे हैं"
+        OnlineStatus.LISTENING -> "Listening · ${left}s · बोलिए, क्या हुआ?"
+        OnlineStatus.TRANSCRIBING, OnlineStatus.SENDING -> "Sending your message…"
+        OnlineStatus.CALLING -> "Calling the rescue team · मदद आ रही है"
+        OnlineStatus.SENT -> "Received by the rescue team"
+        OnlineStatus.SMS_ONLY -> "No internet · sent by SMS"
+        else -> "Trata"
     }
 
-    Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(0f to Color(0x33000000), 0.45f to Color(0xCC0B0B0B), 1f to Color(0xFF0B0B0B)),
-        ),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        // Light sheet rising from the bottom over the current screen (Siri-style), cream -> Trata yellow.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color(0x00F7F4EC), 0.18f to Color(0xCCF7F4EC), 0.45f to Color(0xFFF7F4EC), 1f to Color(0xFFFBE9A8),
+                ),
+            ),
+        )
         Column(
-            Modifier.fillMaxSize().padding(24.dp),
+            Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom,
         ) {
-            Orb(level = if (recording) level else 0.15f, size = 260)
-            Spacer(Modifier.height(28.dp))
-            Text(title, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text(sub, color = Palette.yellow, fontSize = 20.sp, textAlign = TextAlign.Center)
-            st.transcript?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(10.dp))
-                Text("“$it”", color = Palette.text, fontSize = 18.sp, textAlign = TextAlign.Center)
-            }
+            Text(status, color = Palette.dim, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Orb(level = if (recording) level else 0.12f, size = 230)
+            Spacer(Modifier.height(10.dp))
+            // What the user is saying, live (on-device recognition, no AI rewriting).
+            Text(
+                if (said.isBlank()) (if (recording) "Tell us what happened…" else "Help is on the way") else said,
+                color = if (said.isBlank()) Color(0xFF9A9384) else Palette.text,
+                fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Start,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(18.dp))
             if (st.status == OnlineStatus.LISTENING) {
-                Box(Modifier.fillMaxWidth(0.8f).height(8.dp).background(Color(0x33FFFFFF), RoundedCornerShape(4.dp))) {
-                    Box(Modifier.fillMaxWidth(((10 - left) / 10f).coerceIn(0f, 1f)).height(8.dp).background(Palette.yellow, RoundedCornerShape(4.dp)))
+                Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0x22000000), RoundedCornerShape(3.dp))) {
+                    Box(Modifier.fillMaxWidth(((10 - left) / 10f).coerceIn(0f, 1f)).height(6.dp).background(Palette.ink, RoundedCornerShape(3.dp)))
                 }
-                Spacer(Modifier.height(12.dp))
-                Bars(level)
+                Spacer(Modifier.height(16.dp))
             }
-            Spacer(Modifier.height(22.dp))
-            if (recording) {
-                Button(
-                    onClick = onCancel, modifier = Modifier.fillMaxWidth().height(64.dp), shape = RoundedCornerShape(32.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                ) { Text("Cancel  ·  रोकें", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Spacer(Modifier.size(56.dp))
+                Box(Modifier.size(92.dp).background(Palette.ink, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                    if (recording) Bars(level) else MicGlyph(Color.White)
+                }
+                if (recording) {
+                    Box(
+                        Modifier.size(56.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape)
+                            .clickable(onClick = onCancel),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("✕", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                } else Spacer(Modifier.size(56.dp))
             }
-            Spacer(Modifier.height(24.dp))
+            if (recording) Text("Tap ✕ or say “Trata ruko” to cancel", color = Palette.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -173,8 +188,8 @@ private fun Bars(level: Float) {
     val t = rememberInfiniteTransition(label = "bars")
     val ph by t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "b")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(14) { i ->
-            val h = 6f + (level.coerceIn(0f, 1f) * 40f + 4f) * (0.5f + 0.5f * sin(ph + i * 0.6f))
+        repeat(7) { i ->
+            val h = 6f + (level.coerceIn(0f, 1f) * 50f + 4f) * (0.5f + 0.5f * sin(ph + i * 0.8f))
             Box(Modifier.width(4.dp).height(h.dp).background(Color.White, RoundedCornerShape(2.dp)))
         }
     }

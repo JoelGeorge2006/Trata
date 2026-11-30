@@ -11,7 +11,10 @@ import app.trata.core.flow.Ears
 import app.trata.core.flow.Heard
 import app.trata.core.flow.ListenSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -28,6 +31,9 @@ fun nowNanos(): Long = SystemClock.elapsedRealtimeNanos()
 class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
     @Volatile var lastLevel: Float = 0f
         private set
+
+    /** Live transcript while the 10 s message is recorded (partial decodes every ~1.5 s). */
+    @Volatile var onPartial: ((String) -> Unit)? = null
 
     @SuppressLint("MissingPermission")
     override suspend fun listen(spec: ListenSpec, onEvent: (EarEvent) -> Unit): Heard = withContext(Dispatchers.IO) {
@@ -63,6 +69,17 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
         val out = FloatArray(total)
         val pcm = ShortArray(Engines.VAD_WINDOW)
         var got = 0
+        val partials = launch(Dispatchers.Default) {
+            var lastLen = 0
+            while (true) {
+                delay(1_500)
+                val n = got
+                if (n - lastLen < Engines.SAMPLE_RATE / 2) continue
+                lastLen = n
+                val text = runCatching { engines.transcribe(out.copyOf(n)) }.getOrNull()
+                if (!text.isNullOrBlank()) onPartial?.invoke(text)
+            }
+        }
         try {
             record.startRecording()
             onEvent(EarEvent.SPEECH_STARTED)
@@ -76,6 +93,7 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
                 got += n
             }
         } finally {
+            partials.cancelAndJoin()
             runCatching { record.stop() }
             record.release()
             lastLevel = 0f
@@ -88,7 +106,7 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
     @SuppressLint("MissingPermission")
     suspend fun recordUtterance(spec: ListenSpec, onEvent: (EarEvent) -> Unit = {}, minSilenceS: Float = 0.7f): Pair<FloatArray, Long>? =
         withContext(Dispatchers.IO) {
-            val vad = runCatching { engines.newVad(minSilenceS, spec.maxSpeechMs / 1000f) }
+            val vad = runCatching { engines.newVad(minSilenceS, spec.maxSpeechMs / 1000f, if (minSilenceS <= 0.4f) 0.4f else 0.5f) }
                 .getOrElse { Log.e(TAG, "VAD unavailable: $it"); return@withContext null }
             // 16-bit PCM: PCM_FLOAT capture on the CMF Phone 2 Pro (MediaTek) came out slowed ~2.4x (wrong rate).
             val minBuf = AudioRecord.getMinBufferSize(Engines.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)

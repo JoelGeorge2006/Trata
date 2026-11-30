@@ -158,36 +158,35 @@ class OnlineSosFlow(
         safeSave(record)
         update { it.copy(status = OnlineStatus.SENDING, transcript = text ?: "", alert = alert, record = record) }
 
-        // Upload, at most 5 s.
+        // Calling has priority (user, 2026-11-30): dial first, then upload / SMS while the call connects.
+        val responder = runCatching { ctx.responderPhone() }.getOrNull()
+        if (responder != null) {
+            val called = runCatching { dialer.dial(responder) }.getOrDefault(false)
+            record = record.copy(called = called)
+            safeSave(record)
+            update { it.copy(status = OnlineStatus.CALLING, record = record, note = if (!called) "call failed" else null) }
+        }
+
+        // Upload, at most 5 s; no reply -> SMS with the spoken message (the outbox keeps retrying the upload).
         val t0 = clock.nanos()
         val r = runCatching { withTimeoutOrNull(uploadTimeoutMs) { api.create(req) } }.getOrNull()
         val sendMs = (clock.nanos() - t0) / 1_000_000
-        val responder = runCatching { ctx.responderPhone() }.getOrNull()
         if (r is ApiResult.Ok) {
             record = record.copy(uploaded = true, status = r.value)
-            update { it.copy(status = OnlineStatus.SENT, record = record, sendMs = sendMs) }
+            update { it.copy(record = record, sendMs = sendMs) }
         } else {
             log("upload failed in $sendMs ms: $r")
-            // SMS fallback (the outbox keeps retrying the upload with backoff).
             val sent = responder != null &&
                 runCatching { sms.send(responder, SmsFormat.withMessage(req.id, alert, ctx.hhmm(), text)) }.getOrDefault(false)
             record = record.copy(smsSent = sent)
             update {
                 it.copy(
-                    status = if (sent) OnlineStatus.SMS_ONLY else OnlineStatus.QUEUED, record = record, sendMs = sendMs,
-                    note = if (responder == null) "no responder number: log in once with internet" else if (!sent) "SMS failed" else null,
+                    record = record, sendMs = sendMs,
+                    note = if (responder == null) "no responder number: log in once with internet" else if (!sent) "SMS failed" else "sent by SMS",
                 )
             }
         }
         safeSave(record)
-
-        // Dial the responder either way.
-        if (responder != null) {
-            val called = runCatching { dialer.dial(responder) }.getOrDefault(false)
-            record = record.copy(called = called)
-            safeSave(record)
-            update { it.copy(status = OnlineStatus.CALLING, record = record, note = if (!called) "call failed" else it.note) }
-        }
         return record
     }
 

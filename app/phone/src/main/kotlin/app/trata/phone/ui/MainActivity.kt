@@ -41,20 +41,20 @@ class MainActivity : ComponentActivity() {
             if (s.armed && s.token != null && !g.armed.value) runOnUiThread { ArmedService.send(this@MainActivity, ArmedService.ACTION_ARM) }
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = Palette.bg, surface = Palette.bg, primary = Palette.yellow, onPrimary = Color.Black)) {
+            MaterialTheme(colorScheme = androidx.compose.material3.lightColorScheme(background = Palette.bg, surface = Palette.bg, primary = Palette.ink, onPrimary = Color.White, secondary = Palette.yellow)) {
                 Column(Modifier.fillMaxSize().background(Palette.bg).statusBarsPadding()) {
                     val settings by graph.settings.flow.collectAsStateWithLifecycle(app.trata.phone.data.Settings(token = "loading"))
                     if (settings.token == null) {
                         LoginScreen()
                     } else {
-                        val tabs = buildList { add("Home"); add("Setup"); if (BuildConfig.DEBUG) add("Bench") }
-                        TabRow(selectedTabIndex = tab, containerColor = Palette.bg, contentColor = Color.White) {
+                        val tabs = listOf("Home", "Settings")
+                        TabRow(selectedTabIndex = tab, containerColor = Palette.bg, contentColor = Palette.text) {
                             tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
                         }
                         when (tab) {
                             0 -> HomeScreen()
                             1 -> SetupScreen(this@MainActivity)
-                            else -> BenchScreen()
+                            else -> HomeScreen()
                         }
                     }
                 }
@@ -62,9 +62,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Volume-down ×3 within 2 s on Home = golden-clip fallback (stage, debug). Not an SOS trigger. */
+    /** No hidden triggers: only the real voice (or the on-screen button) can start an SOS. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (tab == 0 && keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+        if (false && keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             val now = System.currentTimeMillis()
             volumeDowns.addLast(now)
             while (volumeDowns.isNotEmpty() && now - volumeDowns.first() > 2_000) volumeDowns.removeFirst()
@@ -78,12 +78,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Logo palette: black, white, Trata yellow. */
+/** Logo palette, light (calm, modern): cream background, white cards, black + Trata yellow accents. */
 object Palette {
-    val bg = Color(0xFF0B0B0B)
-    val card = Color(0xFF1A1A1A)
-    val text = Color(0xFFFFFFFF)
-    val dim = Color(0xFFA3A3A3)
+    val bg = Color(0xFFF7F4EC)
+    val card = Color(0xFFFFFFFF)
+    val text = Color(0xFF111111)
+    val dim = Color(0xFF7A7568)
+    val ink = Color(0xFF111111)
     val yellow = Color(0xFFF7C21B)
     val amber = Color(0xFFF7C21B)
     val green = Color(0xFF3DDC84)

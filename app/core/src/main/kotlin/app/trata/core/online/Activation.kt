@@ -97,7 +97,7 @@ class Activation(private val countdownMs: Long = COUNTDOWN_MS, private val toget
  *   need "Trata" (a missed cancel would send an SOS the user didn't want).
  */
 object Commands {
-    private val bachao = listOf("बचाओ", "बचाव", "बचओ", "बचाओं", "बचा", "bachao", "bachaao", "bachaw", "bacha")
+    private val bachao = listOf("बचाओ", "बचाव", "बचओ", "बचाओं", "बचाउ", "बचा", "बच्चाओ", "पचाओ", "बजाओ", "bachao", "bachaao", "bachaw", "bacha", "bachau", "bachav")
     private val stop = listOf("रुको", "रूको", "रुकिए", "रोको", "रोक", "स्टॉप", "स्टोप", "ruko", "rukho", "roko", "stop")
     private val trataParts = listOf("त्रात", "त्राट", "ट्राट", "ट्रात", "राता", "राटा", "्राता", "्राटा", "trat", "traat", "tratt")
     private const val TRATA = "त्राता"
@@ -116,9 +116,10 @@ object Commands {
         val t = app.trata.core.text.TextNormalizer.tokenize(text)
         if (t.isEmpty()) return null
         if (t.any { w -> stop.any { w.startsWith(it) } }) return Command.CANCEL
-        val b = t.indices.filter { isBachao(t[it]) }
-        if (b.size >= 2) return Command.WAKE
-        for (i in b) for (j in maxOf(0, i - 2) until i) if (isTrataLike(t[j])) return Command.WAKE
+        // Reliability first (the user's priority): any "bachao" in a short segment wakes Trata. A false wake is
+        // harmless: the bubble shows Cancel and nothing is sent for 10 s. "Trata" alone (well recognised) also wakes.
+        if (t.any(::isBachao)) return Command.WAKE
+        if (t.count(::isTrataLike) >= 1 && t.size <= 3) return Command.WAKE
         return null
     }
 

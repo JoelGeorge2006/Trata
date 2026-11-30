@@ -79,12 +79,12 @@ class Engines(private val context: Context) {
     }
 
     /** A fresh VAD per listen (cheap: a 2 MB model). [minSilenceS] = end-of-speech silence. */
-    fun newVad(minSilenceS: Float = 0.7f, maxSpeechS: Float = 12f): Vad = Vad(
+    fun newVad(minSilenceS: Float = 0.7f, maxSpeechS: Float = 12f, threshold: Float = 0.5f): Vad = Vad(
         null,
         VadModelConfig(
             sileroVadModelConfig = SileroVadModelConfig(
                 model = vadModel().absolutePath,
-                threshold = 0.5f,
+                threshold = threshold, // 0.4 for the wake phrase: catches quieter / farther speech
                 minSilenceDuration = minSilenceS,
                 minSpeechDuration = 0.25f,
                 windowSize = VAD_WINDOW,

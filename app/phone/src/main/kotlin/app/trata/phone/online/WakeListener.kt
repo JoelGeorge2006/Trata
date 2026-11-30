@@ -54,10 +54,13 @@ class WakeListener(
                 if (engines.recognizer == null) { delay(1_000); continue }
                 val rec = ears.recordUtterance(ListenSpec(noSpeechTimeoutMs = 30_000, maxSpeechMs = 5_000), minSilenceS = 0.4f)
                 if (rec == null) { delay(50); continue } // silence window or mic busy
-                // The phrase is short: decode at most the last 3 s of a segment (noise can make segments run long).
-                val samples = rec.first.let { if (it.size > Engines.SAMPLE_RATE * 3) it.copyOfRange(it.size - Engines.SAMPLE_RATE * 3, it.size) else it }
+                // Decode the whole segment (the wake words usually START it), at most 6 s, padded with 0.4 s of silence
+                // on both sides: the CTC model returns nothing for very short unpadded clips.
+                val raw = rec.first.let { if (it.size > Engines.SAMPLE_RATE * 6) it.copyOf(Engines.SAMPLE_RATE * 6) else it }
+                val pad = (Engines.SAMPLE_RATE * 0.4).toInt()
+                val samples = FloatArray(raw.size + 2 * pad).also { raw.copyInto(it, pad) }
                 stats.value = stats.value.copy(segments = stats.value.segments + 1)
-                if (samples.size < Engines.SAMPLE_RATE / 4) continue
+                if (raw.size < Engines.SAMPLE_RATE / 4) continue
                 val t0 = System.nanoTime()
                 val text = engines.transcribe(samples) ?: continue
                 val ms = (System.nanoTime() - t0) / 1_000_000

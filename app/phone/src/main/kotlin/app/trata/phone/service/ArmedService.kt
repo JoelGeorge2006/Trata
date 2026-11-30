@@ -78,7 +78,6 @@ class ArmedService : Service() {
             ACTION_SAFE -> intent.getStringExtra(EXTRA_ID)?.let { id ->
                 scope.launch { graph.outbox.markSafe(id); say(Utterance.of(Keys.SAFE_NOTED)) }
             }
-            ACTION_GOLDEN -> { arm(); startSos("golden_clip", golden = true) }
             ACTION_DISARM -> { disarm(); return START_NOT_STICKY }
             else -> arm()
         }
@@ -194,6 +193,8 @@ class ArmedService : Service() {
         val g = graph
         g.online.value = app.trata.core.online.OnlineState(status = app.trata.core.online.OnlineStatus.PROMPTING)
         openOverlay()
+        scope.launch { app.trata.phone.audio.Chime.play() }
+        g.ears.onPartial = { t -> g.online.value = g.online.value.copy(transcript = t) }
         showCountdown()
         sosJob = scope.launch {
             val wl = getSystemService(PowerManager::class.java)
@@ -212,7 +213,7 @@ class ArmedService : Service() {
                     override fun hhmm() = SimpleDateFormat("HH:mm", Locale.US).format(Date())
                 }
                 val goldenFile = listOf(File(filesDir, "golden/hi.wav"), File(getExternalFilesDir("golden"), "hi.wav")).firstOrNull { it.isFile } ?: File(filesDir, "golden/hi.wav")
-                val ears = if (golden && goldenFile.isFile) WavEars(g.engines, goldenFile) else g.ears
+                val ears = g.ears // always the real microphone
                 val f = OnlineSosFlow(
                     ears = ears, mouth = g.mouth, api = g.api, sms = AndroidSms(this@ArmedService),
                     dialer = AndroidDialer(this@ArmedService), store = g.sosStore, ctx = ctx, clock = Clock { nowNanos() },

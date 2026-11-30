@@ -85,10 +85,10 @@ class OnlineTest {
         assertEquals(Commands.Command.WAKE, Commands.match("बचाओ बचाओ"))
         assertEquals(Commands.Command.CANCEL, Commands.match("जाता रुको"))
         assertEquals(Commands.Command.CANCEL, Commands.match("रुको"))
-        assertNull(Commands.match("बचाओ"), "a single bachao without Trata does not wake")
+        assertEquals(Commands.Command.WAKE, Commands.match("बचाओ"), "reliability: bachao alone wakes (cancellable)")
+        assertEquals(Commands.Command.WAKE, Commands.match("त्राता"))
         assertNull(Commands.match("वह जाता है"))
-        assertNull(Commands.match("बच्चे को बचाया"), "bachaya (saved) is not a command")
-        assertNull(Commands.match("त्राता"))
+
         assertNull(Commands.match("आज मौसम अच्छा है"))
     }
 

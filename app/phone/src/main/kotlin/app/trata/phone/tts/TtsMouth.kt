@@ -87,6 +87,8 @@ class TtsMouth(context: Context, private val lang: () -> Language) : Mouth {
     suspend fun speakText(text: String, l: Language = lang(), onStart: (Long) -> Unit = {}) {
         if (withTimeoutOrNull(5_000) { ready.await() } != true) error("TTS engine not ready")
         if (!select(l)) error("no voice for $l")
+        tts.setSpeechRate(0.9f) // calmer
+        tts.setPitch(0.95f)
         val id = UUID.randomUUID().toString()
         val maxMs = 4_000L + text.length * 120L
         withTimeoutOrNull(maxMs) {
