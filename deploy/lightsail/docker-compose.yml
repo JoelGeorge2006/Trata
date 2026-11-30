@@ -1,0 +1,27 @@
+# Amazon Lightsail (one instance, no S3/CloudWatch needed). Data + audio + Whisper cache on the instance disk.
+#   cd deploy/lightsail && docker compose up -d --build
+services:
+  server:
+    build: { context: ../.., target: server }
+    image: trata-server:local
+    container_name: trata-server
+    env_file: [.env]
+    environment:
+      DATABASE_PATH: /data/trata.db
+      AUDIO_DIR: /data/audio
+      FORWARDED_ALLOW_IPS: "*"
+    ports: ["8000:8000"]
+    volumes:
+      - /srv/trata/data:/data
+      - /srv/trata/hf-cache:/root/.cache/huggingface
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "5" } }
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: trata-caddy
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN in .env} --to server:8000
+    ports: ["80:80", "443:443"]
+    volumes: ["/srv/trata/caddy:/data"]
+    depends_on: [server]
+    restart: unless-stopped
