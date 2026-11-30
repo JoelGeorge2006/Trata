@@ -20,37 +20,52 @@ _model = None
 _model_lock = threading.Lock()
 
 
+MODEL_NAME = "small"
+
+
 def _whisper():
-    global _model
+    """large-v3-turbo (much better Hindi/Indic transcription) when downloaded, else small."""
+    global _model, MODEL_NAME
     with _model_lock:
         if _model is None:
             from faster_whisper import WhisperModel
-            _model = WhisperModel("small", device="cpu", compute_type="int8")
+            for name in ("large-v3-turbo", "small"):
+                try:
+                    _model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=True)
+                    MODEL_NAME = name
+                    break
+                except Exception:
+                    continue
+            if _model is None:
+                _model = WhisperModel("small", device="cpu", compute_type="int8")
+                MODEL_NAME = "small"
+            print(f"whisper model: {MODEL_NAME}")
         return _model
 
 
-def warm_up() -> None:
-    try:
-        _whisper()
-    except Exception as e:  # pragma: no cover
-        print(f"whisper unavailable: {e}")
-
-
-def _read_wav(path: str) -> tuple[np.ndarray, int]:
-    with wave.open(path) as w:
-        sr = w.getframerate()
-        ch = w.getnchannels()
-        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-    if ch > 1:
-        x = x.reshape(-1, ch).mean(axis=1)
-    return x, sr
+def translate_to_english(text: str, source: Optional[str]) -> tuple[Optional[str], str]:
+    """Proper text translation of the caller's exact words to English (Google Translate web endpoint, no key).
+    Returns (None, "unavailable") when the base station is offline; the caller then falls back to Whisper."""
+    if not text or not text.strip():
+        return None, "none"
+    for sl in ([source] if source else []) + ["auto"]:
+        try:
+            r = httpx.get("https://translate.googleapis.com/translate_a/single", timeout=8,
+                          params={"client": "gtx", "sl": sl, "tl": "en", "dt": "t", "q": text})
+            if r.status_code == 200:
+                out = "".join(part[0] for part in r.json()[0] if part and part[0]).strip()
+                if out:
+                    return out, "google translate"
+        except Exception:
+            continue
+    return None, "unavailable"
 
 
 LANG_NAMES = {"hi": "Hindi", "ta": "Tamil", "en": "English", "bn": "Bengali", "te": "Telugu", "mr": "Marathi", "gu": "Gujarati",
               "kn": "Kannada", "ml": "Malayalam", "pa": "Punjabi", "ur": "Urdu", "ne": "Nepali", "or": "Odia"}
 
 
-def speech(path: str) -> dict:
+def speech(path: str, phone_text: Optional[str] = None, phone_lang: str = "hi") -> dict:
     try:
         x, sr = _read_wav(path)
         m = _whisper()
@@ -59,16 +74,25 @@ def speech(path: str) -> dict:
                                    condition_on_previous_text=False)
         osegs = list(osegs)
         original = " ".join(s.text.strip() for s in osegs).strip()
-        # 2) Machine translation to English (clearly labelled as such on the dashboard).
-        segs, _ = m.transcribe(x, task="translate", language=info.language, beam_size=1, vad_filter=True, temperature=0.0,
-                               condition_on_previous_text=False)
-        segs = list(segs)
-        english = " ".join(s.text.strip() for s in segs).strip()
+        # 2) English: a real text translation of those exact words (Google). The phone's own transcript is used if the
+        #    recording gave nothing; Whisper's built-in translation is only the offline fallback.
+        lang = info.language
+        source_text = original or (phone_text or "")
+        if not original and phone_text:
+            lang = phone_lang
+        english, engine = translate_to_english(source_text, lang)
+        segs = osegs
+        if english is None and source_text:
+            tsegs, _ = m.transcribe(x, task="translate", language=info.language, beam_size=1, vad_filter=True, temperature=0.0,
+                                    condition_on_previous_text=False)
+            english = " ".join(s.text.strip() for s in tsegs).strip()
+            engine = "whisper (offline)"
         words = sum(len(s.text.split()) for s in segs)
         spoken = sum(max(0.0, s.end - s.start) for s in segs)
         return {
             "language": info.language, "language_name": LANG_NAMES.get(info.language, info.language),
             "language_prob": round(float(info.language_probability), 2), "original": original, "english": english,
+            "translation_engine": engine, "asr_model": f"whisper {MODEL_NAME}",
             "words_per_sec": round(words / spoken, 2) if spoken > 0.5 else None,
         }
     except Exception as e:
@@ -158,8 +182,19 @@ WMO = {0: "clear", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45: "fo
        80: "rain showers", 81: "heavy showers", 82: "violent showers", 95: "thunderstorm", 96: "thunderstorm + hail", 99: "severe thunderstorm"}
 
 
+def address(lat: float, lon: float) -> Optional[str]:
+    """Nearest street address (OpenStreetMap Nominatim)."""
+    try:
+        r = httpx.get("https://nominatim.openstreetmap.org/reverse", timeout=8,
+                      params={"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 18, "addressdetails": 0},
+                      headers={"User-Agent": "trata-base-station/1.0"})
+        return r.json().get("display_name")
+    except Exception:
+        return None
+
+
 def context(lat: float, lon: float) -> dict:
-    out: dict[str, Any] = {"lat": lat, "lon": lon}
+    out: dict[str, Any] = {"lat": lat, "lon": lon, "address": address(lat, lon)}
     try:
         r = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=8, params={
             "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2,

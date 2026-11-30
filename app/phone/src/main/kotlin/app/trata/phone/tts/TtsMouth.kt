@@ -45,6 +45,10 @@ class TtsMouth(context: Context, private val lang: () -> Language) : Mouth {
     }
 
     @Volatile private var selectedFor: Language? = null
+
+    /** True while the phone is speaking, and for 1.5 s after: the wake listener ignores its own voice. */
+    @Volatile var speakingUntil: Long = 0
+    fun isSpeaking(): Boolean = System.currentTimeMillis() < speakingUntil
     @Volatile var voiceName: String? = null
         private set
 
@@ -91,6 +95,7 @@ class TtsMouth(context: Context, private val lang: () -> Language) : Mouth {
         tts.setPitch(0.95f)
         val id = UUID.randomUUID().toString()
         val maxMs = 4_000L + text.length * 120L
+        speakingUntil = System.currentTimeMillis() + maxMs
         withTimeoutOrNull(maxMs) {
             suspendCancellableCoroutine<Unit> { cont ->
                 pending[id] = onStart to { if (cont.isActive) cont.resume(Unit) }
@@ -101,6 +106,7 @@ class TtsMouth(context: Context, private val lang: () -> Language) : Mouth {
                 }
             }
         } ?: run { pending.remove(id); tts.stop(); Log.w(TAG, "speak timed out") }
+        speakingUntil = System.currentTimeMillis() + 1_500
     }
 
     fun shutdown() = tts.shutdown()

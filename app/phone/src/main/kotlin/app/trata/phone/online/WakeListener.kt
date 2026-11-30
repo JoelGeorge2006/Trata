@@ -40,6 +40,8 @@ class WakeListener(
     private val engines: Engines,
     private val ears: MicEars,
     private val onCommand: (Commands.Command, String) -> Unit,
+    /** True while the phone itself is speaking (never react to our own voice). */
+    private val muted: () -> Boolean = { false },
 ) {
     val stats = MutableStateFlow(WakeStats())
     private var job: Job? = null
@@ -54,6 +56,7 @@ class WakeListener(
                 if (engines.recognizer == null) { delay(1_000); continue }
                 val rec = ears.recordUtterance(ListenSpec(noSpeechTimeoutMs = 30_000, maxSpeechMs = 5_000), minSilenceS = 0.4f)
                 if (rec == null) { delay(50); continue } // silence window or mic busy
+                if (muted()) continue // our own TTS / chime
                 // Decode the whole segment (the wake words usually START it), at most 6 s, padded with 0.4 s of silence
                 // on both sides: the CTC model returns nothing for very short unpadded clips.
                 val raw = rec.first.let { if (it.size > Engines.SAMPLE_RATE * 6) it.copyOf(Engines.SAMPLE_RATE * 6) else it }

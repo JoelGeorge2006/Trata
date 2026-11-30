@@ -97,14 +97,19 @@ class Activation(private val countdownMs: Long = COUNTDOWN_MS, private val toget
  *   need "Trata" (a missed cancel would send an SOS the user didn't want).
  */
 object Commands {
-    private val bachao = listOf("बचाओ", "बचाव", "बचओ", "बचाओं", "बचाउ", "बचा", "बच्चाओ", "पचाओ", "बजाओ", "bachao", "bachaao", "bachaw", "bacha", "bachau", "bachav")
-    private val stop = listOf("रुको", "रूको", "रुकिए", "रोको", "रोक", "स्टॉप", "स्टोप", "ruko", "rukho", "roko", "stop")
+    // NOT "बचाव" (rescue): the phone's own status speech says "बचाव दल" and must never wake it.
+    private val bachao = listOf("बचाओ", "बचओ", "बचाओं", "बचाउ", "बच्चाओ", "पचाओ", "बजाओ", "bachao", "bachaao", "bachau", "bachaw")
+    private val bachaoExact = setOf("बचा", "bacha")
+    private val stop = listOf(
+        "कैंसल", "कैंसिल", "केंसल", "कैन्सल", "कैंसेल", "कैन्सिल", "केन्सल", "कैंस", "cancel", "cancal", "kansal",
+        "रुको", "रूको", "रुकिए", "रोको", "स्टॉप", "स्टोप", "ruko", "rukho", "roko", "stop",
+    )
     private val trataParts = listOf("त्रात", "त्राट", "ट्राट", "ट्रात", "राता", "राटा", "्राता", "्राटा", "trat", "traat", "tratt")
     private const val TRATA = "त्राता"
 
     enum class Command { WAKE, CANCEL }
 
-    private fun isBachao(t: String) = bachao.any { t.startsWith(it) }
+    private fun isBachao(t: String) = t in bachaoExact || bachao.any { t.startsWith(it) }
 
     fun isTrataLike(t: String): Boolean {
         if (isBachao(t)) return false

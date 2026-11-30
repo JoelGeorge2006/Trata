@@ -134,6 +134,8 @@ class OnlineSosFlow(
             log("cancelled during capture")
         }
         if (cancelled) { log("cancelled by the user"); return null }
+        // "Trata cancel" said during the 10 s: nothing is saved, sent, texted or called.
+        if (heard.text != null && Commands.match(heard.text) == Commands.Command.CANCEL) { log("cancel phrase in the message"); return null }
         return withContext(NonCancellable) { deliver(trigger, heard) }
     }
 

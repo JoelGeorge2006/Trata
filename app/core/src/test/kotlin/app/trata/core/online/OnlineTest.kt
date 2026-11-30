@@ -85,9 +85,14 @@ class OnlineTest {
         assertEquals(Commands.Command.WAKE, Commands.match("बचाओ बचाओ"))
         assertEquals(Commands.Command.CANCEL, Commands.match("जाता रुको"))
         assertEquals(Commands.Command.CANCEL, Commands.match("रुको"))
+        assertEquals(Commands.Command.CANCEL, Commands.match("त्राता कैंसल"))
+        assertEquals(Commands.Command.CANCEL, Commands.match("trata cancel"))
+        assertEquals(Commands.Command.CANCEL, Commands.match("बचाओ बिल्डिंग गिर गई त्राता कैंसिल"))
         assertEquals(Commands.Command.WAKE, Commands.match("बचाओ"), "reliability: bachao alone wakes (cancellable)")
         assertEquals(Commands.Command.WAKE, Commands.match("त्राता"))
         assertNull(Commands.match("वह जाता है"))
+        assertNull(Commands.match("संदेश बचाव दल को मिल गया"), "the app's own status speech never wakes it")
+        assertNull(Commands.match("बचाव दल ने संदेश देख लिया है। मदद आ रही है।"))
 
         assertNull(Commands.match("आज मौसम अच्छा है"))
     }
@@ -240,6 +245,15 @@ class OnlineTest {
         assertFalse(req.asrOk)
         assertNull(req.transcript)
         assertTrue(r.called)
+    }
+
+    @Test
+    fun `trata cancel in the message sends nothing, no sms, no call`() = runTest {
+        val rec = Recorder()
+        val api = FakeApi("ok")
+        val r = runFlowOrNull(api, "बचाओ त्राता कैंसल", rec)
+        assertNull(r)
+        assertTrue(api.created.isEmpty() && rec.sms.isEmpty() && rec.calls.isEmpty() && rec.saved.isEmpty())
     }
 
     @Test

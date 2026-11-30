@@ -217,7 +217,7 @@ def bg_audio(sid: str, path: str) -> None:
     req = json.loads(s["request"])
     set_extra(sid, analysis={"status": "analysing"})
     push("sos.updated", sid)
-    sp = analysis.speech(path)
+    sp = analysis.speech(path, req.get("transcript"), req.get("language") or "hi")
     tn = analysis.tone(path, sp.get("words_per_sec"))
     ctx = extra(sid).get("context") or {}
     isu = analysis.issue(sp.get("english", ""), (req.get("fields") or {}).get("crisis"), ctx)
@@ -235,7 +235,31 @@ def card_json(s: sqlite3.Row) -> dict:
         "last_location": json.loads(s["last_location"]) if s["last_location"] else req.get("location"),
         "last_battery_pct": s["last_battery_pct"], "last_update_at": s["last_update_at"],
         "sms_fallback_sent": bool(s["sms_fallback_sent"]),
+        "timeline": timeline(s),
     }
+
+
+def timeline(s: sqlite3.Row) -> list:
+    """What happened to this SOS, in order (for the dashboard)."""
+    req = json.loads(s["request"])
+    ev = [{"at": req.get("created_at"), "what": f"SOS raised on the phone ({req.get('trigger', '?').replace('_', ' ')})"},
+          {"at": s["received_at"], "what": "Received by the base station over the internet"}]
+    if s["sms_fallback_sent"]:
+        ev.append({"at": req.get("created_at"), "what": "No internet at first: summary + words sent by SMS"})
+    ups = q("SELECT body, received_at FROM updates WHERE sos_id=? ORDER BY received_at", (s["id"],))
+    locs = [u for u in ups if json.loads(u["body"]).get("location")]
+    if locs:
+        ev.append({"at": locs[-1]["received_at"], "what": f"{len(locs)} live location update(s)"})
+    for u in ups:
+        b = json.loads(u["body"])
+        if b.get("user_safe"):
+            ev.append({"at": u["received_at"], "what": "Caller reported: I am safe"})
+    if s["ack"]:
+        a = json.loads(s["ack"])
+        ev.append({"at": a.get("at"), "what": f"Rescue ACK sent · ETA {a.get('eta_min') if a.get('eta_min') is not None else '?'} min"})
+    if s["closed_at"]:
+        ev.append({"at": s["closed_at"], "what": f"Closed ({s['close_reason']})"})
+    return sorted([e for e in ev if e["at"]], key=lambda e: e["at"])
 
 
 URG_RANK = {"critical": 0, "high": 1, "low": 2}
@@ -536,6 +560,11 @@ async def ws(websocket: WebSocket):
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "time": now()}
+
+
+@app.get("/dash.css")
+async def dash_css():
+    return FileResponse(HERE / "dash.css", media_type="text/css")
 
 
 @app.get("/logo.jpg")

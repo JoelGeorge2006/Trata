@@ -89,7 +89,7 @@ class Graph(context: Context) {
     val outbox = Outbox(app, api, sosStore, location) { u -> mouth.say(u) }
     /** Installed by the armed service: what to do with "Trata bachao" / "Trata ruko". */
     @Volatile var onCommand: (Commands.Command, String) -> Unit = { _, _ -> }
-    val wake = WakeListener(app, engines, ears) { c, t -> onCommand(c, t) }
+    val wake = WakeListener(app, engines, ears, { c, t -> onCommand(c, t) }, muted = { tts.isSpeaking() })
 
     fun recordLatency(l: Latency, s: FlowState) {
         runCatching {

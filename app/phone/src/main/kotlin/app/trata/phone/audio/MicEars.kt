@@ -72,9 +72,9 @@ class MicEars(private val engines: Engines, private val saveDir: File?) : Ears {
         val partials = launch(Dispatchers.Default) {
             var lastLen = 0
             while (true) {
-                delay(1_500)
+                delay(1_000)
                 val n = got
-                if (n - lastLen < Engines.SAMPLE_RATE / 2) continue
+                if (n - lastLen < Engines.SAMPLE_RATE / 3) continue
                 lastLen = n
                 val text = runCatching { engines.transcribe(out.copyOf(n)) }.getOrNull()
                 if (!text.isNullOrBlank()) onPartial?.invoke(text)

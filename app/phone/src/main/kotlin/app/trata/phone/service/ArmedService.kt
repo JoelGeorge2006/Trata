@@ -194,7 +194,11 @@ class ArmedService : Service() {
         g.online.value = app.trata.core.online.OnlineState(status = app.trata.core.online.OnlineStatus.PROMPTING)
         openOverlay()
         scope.launch { app.trata.phone.audio.Chime.play() }
-        g.ears.onPartial = { t -> g.online.value = g.online.value.copy(transcript = t) }
+        g.ears.onPartial = { t ->
+            // "Trata cancel / ruko" while recording: stop immediately (checked on the live transcript every ~1 s).
+            if (Commands.match(t) == Commands.Command.CANCEL) cancelSos()
+            else g.online.value = g.online.value.copy(transcript = t)
+        }
         showCountdown()
         sosJob = scope.launch {
             val wl = getSystemService(PowerManager::class.java)
