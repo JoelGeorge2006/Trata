@@ -402,6 +402,7 @@ Phone API contract: [`app/API.md`](app/API.md).
 | **AWS** (EC2 + EBS + S3 + ECR + CloudWatch) | [`deploy/aws/`](deploy/aws/README.md) | One EC2 instance, SQLite on an encrypted EBS volume, recordings in a private S3 bucket, least-privilege IAM role, Caddy for HTTPS, build and roll-out through ECR and Systems Manager, rollback by image tag |
 | **Amazon Lightsail** | [`deploy/lightsail/`](deploy/lightsail/docker-compose.yml) | Single instance with local storage and Caddy for HTTPS |
 | **Hugging Face Spaces** | [`deploy/hf-space/`](deploy/hf-space/) | Docker Space with the Whisper model built into the image |
+| **Vercel** (front door) | [`deploy/vercel/`](deploy/vercel/README.md) | Vercel serves the public URL and proxies the dashboard and API to the backend container. The dashboard falls back to 8-second polling because Vercel rewrites do not carry WebSockets |
 | **Local host + Cloudflare Tunnel** | – | `docker compose up -d` then `cloudflared tunnel --url http://localhost:8000` for a public HTTPS address |
 
 ### AWS architecture

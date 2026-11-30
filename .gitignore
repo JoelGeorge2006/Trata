@@ -39,3 +39,4 @@ deploy/aws/.env
 
 # Local environment (secrets)
 .env
+.vercel/
