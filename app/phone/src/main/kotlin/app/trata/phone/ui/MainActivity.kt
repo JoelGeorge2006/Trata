@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.parseColor("#F7F4EC")
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
         // Re-arm after an app update / process restart, so "Trata bachao" keeps listening (must start from the foreground).
         val g = graph
         g.scope.launch {

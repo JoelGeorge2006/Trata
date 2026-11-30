@@ -4,87 +4,139 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
-:root{--y:#F7C21B;--b:#0B0B0B;--c:#161616;--c2:#1f1f1f;--t:#fff;--d:#a3a3a3;--r:#ff4d4f;--g:#3ddc84}
-*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--b);color:var(--t)}
-header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid #222}
-header img{width:36px;height:36px;border-radius:8px}header h1{font-size:20px;margin:0;font-weight:800}
-.pill{padding:4px 10px;border-radius:99px;background:var(--c2);color:var(--d);font-size:13px}.live{background:var(--y);color:#000;font-weight:700}
-main{display:grid;grid-template-columns:360px 1fr;height:calc(100vh - 61px)}
-#queue{overflow:auto;border-right:1px solid #222;padding:10px}
-.q{background:var(--c);border-radius:14px;padding:12px;margin-bottom:10px;cursor:pointer;border-left:6px solid #555}
-.q.sel{outline:2px solid var(--y)}.critical{border-left-color:var(--r)}.high{border-left-color:var(--y)}.low{border-left-color:var(--g)}
-.q .top{display:flex;justify-content:space-between;font-size:13px;color:var(--d)}.q .t{font-size:17px;font-weight:700;margin:4px 0}
-#detail{overflow:auto;padding:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:start}
-.box{background:var(--c);border-radius:16px;padding:14px}.wide{grid-column:1/-1}.box h3{margin:0 0 8px;font-size:13px;color:var(--y);text-transform:uppercase;letter-spacing:.06em}
-#map{height:300px;border-radius:12px}.big{font-size:24px;font-weight:800}.d{color:var(--d);font-size:14px}.en{font-size:20px;line-height:1.35}
-.tag{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--c2);margin:3px 4px 0 0;font-size:14px}.ytag{background:var(--y);color:#000;font-weight:700}
-.alert{color:#000;background:var(--y);padding:6px 10px;border-radius:8px;margin-top:6px;font-weight:600}
-button,input,select{font:inherit;padding:8px 12px;border-radius:10px;border:0}button{background:var(--y);color:#000;font-weight:700;cursor:pointer}
-button.ghost{background:var(--c2);color:var(--t)}input,select{background:var(--c2);color:var(--t)}
-#login{max-width:360px;margin:12vh auto;text-align:center}#login input{width:100%;margin:6px 0}
-.orb{width:120px;height:120px;border-radius:50%;margin:0 auto 18px;background:radial-gradient(circle at 35% 30%,#fff4c2,#F7C21B 45%,#e07a10 70%,#111 100%);filter:blur(1px);box-shadow:0 0 60px #F7C21B88}
-.safe{color:var(--g);font-weight:800}
+:root{--y:#F7C21B;--yl:#FFF3C4;--k:#0B0B0B;--g:#ECECEC;--w:#fff;--d:#8a8a8a;--line:#efefef;--ok:#16a34a;--bad:#e11d48}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font-family:"Inter","DM Sans",system-ui,-apple-system,sans-serif;background:var(--g);color:var(--k);overflow:hidden}
+/* ---------- login (image 2) ---------- */
+#login{position:fixed;inset:0;background:#120d03;display:flex;align-items:center;justify-content:center}
+.lcard{width:min(1040px,92vw);height:min(620px,86vh);background:var(--w);border-radius:28px;display:grid;grid-template-columns:1fr 1fr;padding:22px;gap:22px}
+.lart{border-radius:22px;background:#0b0b0b;position:relative;overflow:hidden;padding:34px;color:#fff}
+.lart h1{font-weight:500;font-size:38px;line-height:1.15;margin:0;max-width:420px;position:relative;z-index:2}
+.streak{position:absolute;bottom:-30px;width:90px;height:62%;filter:blur(26px);border-radius:40px}
+.lform{display:flex;flex-direction:column;justify-content:center;padding:0 48px}
+.lform img{width:54px;height:54px;border-radius:14px;margin-bottom:18px}
+.lform h2{font-size:38px;margin:0 0 6px;font-weight:600}.lform .sub{color:var(--d);margin-bottom:22px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+.lform label{color:var(--d);font-size:14px;margin:10px 0 6px}
+.lform input{border:1px solid #ddd;border-radius:12px;padding:14px;font-size:16px;outline:none}.lform input:focus{border-color:var(--y);box-shadow:0 0 0 3px #F7C21B33}
+.lform button{margin-top:22px;background:var(--y);color:#000;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:700;cursor:pointer;box-shadow:0 8px 20px #F7C21B55}
+#lm{color:var(--bad);margin-top:10px;min-height:20px}
+/* ---------- dashboard (image 1) ---------- */
+#app{display:none;height:100%;padding:26px}
+.shell{height:100%;background:#fcfcfc;border-radius:30px;padding:28px 32px;display:grid;grid-template-rows:auto 1fr;gap:18px;position:relative;overflow:hidden}
+.blob{position:absolute;right:-180px;bottom:-220px;width:620px;height:620px;border-radius:50%;background:radial-gradient(circle,#F7C21B 0%,#F7C21B88 35%,#F7C21B00 70%);pointer-events:none;opacity:.55}
+.top{display:flex;align-items:flex-start;gap:16px;position:relative;z-index:2}
+.hello{font-size:32px;line-height:1.05}.hello b{display:block;font-weight:800}
+.tiles{display:flex;gap:14px;margin-left:34px}
+.tile{width:140px;height:100px;border-radius:22px;padding:14px;display:flex;flex-direction:column;justify-content:space-between}
+.tile small{font-size:12px}.tile span{font-size:30px;font-weight:800}.ty{background:var(--y)}.tk{background:var(--k);color:#fff}.tw{background:#fff;box-shadow:0 2px 14px #0000000d}
+.icons{margin-left:auto;display:flex;gap:10px;align-items:center}
+.ib{width:50px;height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;background:#fff;box-shadow:0 2px 10px #0000000d}.ib.on{background:var(--k);color:#fff}
+.grid{display:grid;grid-template-columns:330px 1fr;gap:22px;min-height:0;position:relative;z-index:2}
+#queue{overflow:auto;padding-right:4px}
+.q{background:#fff;border-radius:20px;padding:14px 16px;margin-bottom:12px;cursor:pointer;display:flex;gap:12px;align-items:center;box-shadow:0 2px 12px #00000008;border:2px solid transparent}
+.q.sel{border-color:var(--k)}.qi{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:none}
+.critical .qi{background:var(--k);color:var(--y)}.high .qi{background:var(--y)}.low .qi{background:var(--yl)}
+.q .t{font-weight:700;font-size:16px}.q .s{color:var(--d);font-size:13px}
+#detail{overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:16px;align-content:start;padding-bottom:20px}
+.card{background:#fff;border-radius:24px;padding:18px 20px;box-shadow:0 2px 14px #0000000a}.wide{grid-column:1/-1}
+.card h3{margin:0 0 10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--d)}
+.big{font-size:26px;font-weight:800}.d{color:var(--d);font-size:14px}
+.hero{display:flex;gap:14px;align-items:stretch}
+.hero .blk{border-radius:22px;padding:16px 18px;min-width:150px}.blk small{display:block;font-size:12px;opacity:.8}.blk b{font-size:24px}
+.said{font-size:24px;line-height:1.35;font-weight:600}.tr{font-size:18px;line-height:1.4;color:#333}
+.tag{display:inline-block;padding:6px 12px;border-radius:99px;background:#f3f3f3;margin:4px 6px 0 0;font-size:14px}.yt{background:var(--y);font-weight:700}.kt{background:var(--k);color:#fff}
+.alert{background:var(--yl);border-left:4px solid var(--y);padding:8px 12px;border-radius:10px;margin-top:8px;font-weight:600}
+#map{height:270px;border-radius:18px}audio{width:100%;margin-top:12px}
+button.act{background:var(--k);color:#fff;border:0;border-radius:14px;padding:12px 18px;font-weight:700;cursor:pointer;font-size:15px}button.ghost{background:#f1f1f1;color:#000}
+input.f,select.f{border:1px solid #e5e5e5;border-radius:12px;padding:11px;font-size:15px;background:#fff}
+.label{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--d);text-transform:uppercase;margin-top:12px}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--d);grid-column:1/-1}
+.orb{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff7d6,#F7C21B 45%,#e8890f 75%);box-shadow:0 0 80px #F7C21B88;margin-bottom:16px;animation:br 3s ease-in-out infinite}
+@keyframes br{50%{transform:scale(1.05)}}
 </style></head><body>
-<div id="login"><div class="orb"></div><h2>Trata base station</h2>
-<input id="u" placeholder="Responder username"><input id="p" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')login()">
-<button style="width:100%" onclick="login()">Log in</button><p id="lm" class="d"></p></div>
-<div id="app" style="display:none">
-<header><img src="/logo.jpg"><h1>Trata · Base station</h1><span class="pill live" id="live">LIVE</span><span class="pill" id="count"></span>
-<span style="flex:1"></span><button class="ghost" onclick="mute=!mute;this.textContent=mute?'🔇 Muted':'🔊 Voice alerts'">🔊 Voice alerts</button></header>
-<main><div id="queue"></div><div id="detail"><p class="d">Waiting for SOS…</p></div></main></div>
+
+<div id="login"><div class="lcard">
+ <div class="lart"><h1>Every voice reaches help.</h1>
+  <div class="streak" style="left:40px;background:#F7C21B"></div><div class="streak" style="left:120px;background:#ffd95a;height:48%"></div>
+  <div class="streak" style="left:200px;background:#e8890f;height:70%"></div><div class="streak" style="left:280px;background:#fff1b8;height:40%"></div></div>
+ <div class="lform"><img src="/logo.jpg" alt="Trata"><h2>Base station</h2><div class="sub">Trata responder console — sign in to receive SOS calls</div>
+  <label>Username</label><input id="u" autocomplete="username" placeholder="responder">
+  <label>Password</label><input id="p" type="password" autocomplete="current-password" placeholder="••••••••••" onkeydown="if(event.key==='Enter')login()">
+  <button onclick="login()">Sign in</button><div id="lm"></div></div>
+</div></div>
+
+<div id="app"><div class="shell"><div class="blob"></div>
+ <div class="top">
+  <div class="hello">Hello<b>Responder.</b></div>
+  <div class="tiles">
+   <div class="tile ty"><small>Open SOS</small><span id="kOpen">0</span></div>
+   <div class="tile tk"><small>Critical</small><span id="kCrit">0</span></div>
+   <div class="tile tw"><small>Today</small><span id="kAll">0</span></div>
+  </div>
+  <div class="icons"><span class="d" id="live">● live</span>
+   <div class="ib on" id="vbtn" title="Voice alerts" onclick="mute=!mute;this.classList.toggle('on',!mute)">🔊</div>
+   <div class="ib" title="Sign out" onclick="logout()">⎋</div></div>
+ </div>
+ <div class="grid"><div id="queue"></div><div id="detail"><div class="empty"><div class="orb"></div>Waiting for SOS…</div></div></div>
+</div></div>
+
 <script>
-const INSTR=['No instruction','Help is on the way. Stay where you are.','Tap on pipes or walls when you hear rescuers.','Cover nose and mouth with cloth.','Move to a higher floor or roof if safe.','Stay away from windows and glass.','Do not use the lift.','Save phone battery.','Shout when you hear rescuers.'];
+const INSTR=['No instruction','Help is on the way. Stay where you are.','Tap on pipes or walls when you hear rescuers.','Cover nose and mouth with cloth.','Move higher if safe.','Stay away from windows and glass.','Do not use the lift.','Save phone battery.','Shout when you hear rescuers.'];
 const FLAG={diabetic_insulin:'Diabetic · needs insulin',cannot_walk:'Cannot walk',severe_allergy:'Severe allergy',cardiac:'Heart condition',pregnant:'Pregnant',elderly:'Elderly',child:'Child',dialysis:'Dialysis'};
-let items=[],sel=null,map,marker,mute=false,seen=new Set(),first=true;
+let items=[],sel=null,map,mute=false,seen=new Set(),first=true;
 const e=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const v=x=>x===null||x===undefined?'<span style="color:var(--y)">?</span>':e(x);
+const v=x=>x===null||x===undefined?'<b style="color:#d4a106">?</b>':e(x);
+const ago=t=>{if(!t)return'';const s=(Date.now()-Date.parse(t))/1000;return s<60?Math.round(s)+'s ago':s<3600?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'};
 async function login(){const r=await fetch('/api/responder/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u.value,password:p.value})});
- if(!r.ok){lm.textContent='Login failed';return} document.getElementById('login').style.display='none';document.getElementById('app').style.display='block';await load();ws();}
-async function load(){const r=await fetch('/api/sos');if(r.status===403){location.reload();return}const d=await r.json();items=d.items;
- for(const c of items){if(!seen.has(c.id)){seen.add(c.id);if(!first)announce(c);}} first=false;
- if(!sel&&items.length)sel=items[0].id; render();}
-function announce(c){if(mute||!window.speechSynthesis)return;const f=c.fields||{};
- speechSynthesis.speak(new SpeechSynthesisUtterance(`New SOS. ${c.urgency}. ${f.crisis||'unknown emergency'}. ${f.headcount||'unknown'} people. ${c.user?.name||''}`));sel=c.id;}
-function render(){count.textContent=`${items.filter(c=>c.state!=='closed').length} open · ${items.length} total`;
- queue.innerHTML=items.map(c=>{const f=c.fields||{},a=c.analysis||{};return `<div class="q ${e(c.urgency)} ${c.id===sel?'sel':''}" onclick="sel='${c.id}';render()">
- <div class="top"><span>${e((c.urgency||'').toUpperCase())} · ${e(c.state)}</span><span>${e((c.received_at||'').slice(11,19))}</span></div>
- <div class="t">${e(a.issue?.label||f.crisis||'unknown')} · ${v(f.headcount)} people</div>
- <div class="d">${e(c.user?.name)} · ${c.user_safe?'<span class=safe>SAFE</span>':''}${c.sms_fallback_sent?' · via SMS':''}</div></div>`}).join('')||'<p class=d>No SOS yet.</p>';
- const c=items.find(x=>x.id===sel);if(c){const k=JSON.stringify(c);if(k!==window._k){window._k=k;detail_(c);}}}
+ if(!r.ok){lm.textContent=r.status===429?'Too many attempts. Wait a few minutes.':'Wrong username or password';return} show();}
+async function logout(){await fetch('/api/responder/logout',{method:'POST'});location.reload()}
+function show(){document.getElementById('login').style.display='none';document.getElementById('app').style.display='block';load();ws();}
+async function load(){const r=await fetch('/api/sos');if(r.status===403){location.reload();return}items=(await r.json()).items;
+ for(const c of items){if(!seen.has(c.id)){seen.add(c.id);if(!first)announce(c)}}first=false;if(!sel&&items.length)sel=items[0].id;render()}
+function announce(c){sel=c.id;if(mute||!window.speechSynthesis)return;const f=c.fields||{};const u=new SpeechSynthesisUtterance(`New S O S from ${c.user?.name||'unknown caller'}. ${c.urgency} urgency.`);u.rate=.95;speechSynthesis.speak(u)}
+function render(){const open=items.filter(c=>c.state!=='closed');kOpen.textContent=open.length;kCrit.textContent=open.filter(c=>c.urgency==='critical').length;kAll.textContent=items.length;
+ queue.innerHTML=items.map(c=>{const f=c.fields||{},a=c.analysis||{};return `<div class="q ${e(c.urgency)} ${c.id===sel?'sel':''}" onclick="sel='${c.id}';window._k=null;render()">
+ <div class="qi">${e((c.urgency||'').slice(0,4).toUpperCase())}</div><div style="min-width:0"><div class="t">${e(c.user?.name||'Unknown')}</div>
+ <div class="s">${e(a.issue?.label||f.crisis||'unclear')} · ${e(ago(c.received_at))}${c.user_safe?' · <b style="color:var(--ok)">SAFE</b>':''}${c.state==='closed'?' · closed':''}</div></div></div>`}).join('')||'<p class=d>No SOS yet.</p>';
+ const c=items.find(x=>x.id===sel);if(c){const k=JSON.stringify(c);if(k!==window._k){window._k=k;detail_(c)}}}
 function detail_(c){const f=c.fields||{},a=c.analysis||{},sp=a.speech||{},tn=a.tone||{},is=a.issue||{},cx=c.context||{},w=cx.weather||{},l=c.last_location||c.location,
- med=(c.medical?.medical_flags?.length?c.medical:c.profile)||{};
+ med=(c.medical?.medical_flags?.length||c.medical?.blood_group?c.medical:c.profile)||{};
  detail.innerHTML=`
- <div class="box wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-  <div><div class="big">${e((c.urgency||'').toUpperCase())} · ${e(is.label||f.crisis||'unknown emergency')}</div>
-  <div class="d">SOS ${e(c.id.slice(0,8))} · ${e(c.received_at)} · trigger ${e(c.trigger)} · battery ${v(c.last_battery_pct)}% ${c.sms_fallback_sent?'· <b>also sent by SMS</b>':''}</div></div>
-  <div>${c.user_safe?'<span class="tag ytag">USER REPORTS SAFE</span>':''}<span class="tag">${e(c.state)}</span>${c.ack?`<span class="tag">ETA ${v(c.ack.eta_min)} min</span>`:''}</div></div></div>
- <div class="box"><h3>Caller</h3><div class="big">${e(c.user?.name)}</div><div style="margin:6px 0"><a style="color:var(--y);font-size:20px" href="tel:${e(c.user?.phone)}">${e(c.user?.phone)}</a></div>
-  <h3 style="margin-top:12px">Medical profile</h3>${(med.medical_flags||[]).map(x=>`<span class="tag ytag">${e(FLAG[x]||x)}</span>`).join('')||'<span class=d>none given</span>'}
-  ${med.blood_group?`<span class="tag">Blood ${e(med.blood_group)}</span>`:''}
-  <h3 style="margin-top:12px">Extracted on phone</h3><span class="tag">Crisis: ${v(f.crisis)}</span><span class="tag">People: ${v(f.headcount)}</span><span class="tag">Injured: ${v(f.injured)}</span><span class="tag">Floor: ${v(f.floor===0?'ground':f.floor)}</span></div>
- <div class="box"><h3>Location</h3><div id="map"></div><div class="d" style="margin-top:6px">${l?`${l.lat.toFixed(5)}, ${l.lon.toFixed(5)} · ${l.accuracy_m?'±'+Math.round(l.accuracy_m)+' m · ':''}${l.age_s!=null?Math.round(l.age_s/60)+' min old':''} ${l.manual?'· MANUAL':''} · <a style="color:var(--y)" target=_blank href="https://maps.google.com/?q=${l.lat},${l.lon}">Google Maps</a>`:'Location unknown'}</div></div>
- <div class="box wide"><h3>AI analysis of the 10 s message</h3>${a.status==='analysing'?'<p class=d>Analysing audio…</p>':''}
-  ${sp.english?`<div class="en">“${e(sp.english)}”</div><div class="d">Translated to English from <b>${e(sp.language_name)}</b> (${Math.round((sp.language_prob||0)*100)}%)</div>`:(a.status==='done'?'<p class=d>No speech recognised.</p>':(c.has_audio?'':'<p class=d>No audio (SMS-only or not uploaded yet).</p>'))}
-  <div style="margin-top:10px">${tn.label?`<span class="tag ytag">Tone: ${e(tn.label)}</span>`:''}${is.label?`<span class="tag ytag">Likely issue: ${e(is.label)} (${Math.round((is.confidence||0)*100)}%)</span>`:''}
-  ${(tn.reasons||[]).map(x=>`<span class=tag>${e(x)}</span>`).join('')}${(is.reasons||[]).map(x=>`<span class=tag>${e(x)}</span>`).join('')}</div>
-  ${c.transcript?`<div class="d" style="margin-top:8px">Phone transcript (original): ${e(c.transcript)}</div>`:''}
-  ${c.has_audio?`<audio controls style="width:100%;margin-top:10px" src="/api/sos/${c.id}/audio"></audio>`:''}</div>
- <div class="box"><h3>Weather at location</h3>${w.error?`<p class=d>${e(w.error)}</p>`:w.now?`<div class="big">${e(w.temp_c)}°C · ${e(w.now)}</div>
-  <div class="d">Feels ${e(w.feels_like_c)}°C · humidity ${e(w.humidity)}% · wind ${e(w.wind_kmh)} km/h (gusts ${e(w.gust_kmh)}) · rain now ${e(w.precip_mm)} mm · pressure ${e(w.pressure_hpa)} hPa</div>
-  <div class="d">Next 48 h: ${e((w.forecast||[]).join(' → '))} · ${e(w.forecast_48h_rain_mm)} mm rain · gusts up to ${e(w.forecast_max_gust_kmh)} km/h</div>
-  ${(w.alerts||[]).map(x=>`<div class=alert>⚠ ${e(x)}</div>`).join('')||'<div class=d style="margin-top:6px">No weather calamity signal.</div>'}`:'<p class=d>Loading…</p>'}
-  <h3 style="margin-top:12px">Earthquakes nearby (48 h, 500 km)</h3>${(cx.quakes||[]).map(q=>`<div class=alert>M${e(q.mag)} · ${e(q.place)}</div>`).join('')||'<div class=d>None</div>'}</div>
- <div class="box"><h3>Respond</h3>${c.state!=='closed'?`<input id="eta" type="number" placeholder="ETA min" style="width:110px">
-  <select id="ins">${INSTR.map((t,i)=>`<option value=${i} ${i===1?'selected':''}>${i?i+'. ':''}${t}</option>`).join('')}</select>
-  <div style="margin-top:10px"><button onclick="ack('${c.id}')">Send rescue ACK</button> <button class=ghost onclick="cls('${c.id}')">Close SOS</button></div>
-  <p class=d>The caller's phone speaks the ACK, ETA and instruction in Hindi.</p>`:`<p class=d>Closed ${e(c.closed_at)} (${e(c.close_reason)})</p>`}</div>`;
- setTimeout(()=>{if(!l)return;if(map){map.remove()}map=L.map('map').setView([l.lat,l.lon],15);
+ <div class="wide hero">
+  <div class="blk" style="background:var(--k);color:#fff"><small>Caller</small><b>${e(c.user?.name)}</b><div><a style="color:var(--y);font-weight:700;text-decoration:none" href="tel:${e(c.user?.phone)}">${e(c.user?.phone)}</a></div></div>
+  <div class="blk" style="background:var(--y)"><small>Urgency</small><b>${e((c.urgency||'').toUpperCase())}</b><div>${e(c.state)}${c.ack?` · ETA ${v(c.ack.eta_min)} min`:''}</div></div>
+  <div class="blk" style="background:#fff;box-shadow:0 2px 14px #0000000d;flex:1"><small>Received</small><b>${e((c.received_at||'').slice(11,19))}</b><div class=d>${e(ago(c.received_at))} · battery ${v(c.last_battery_pct)}% ${c.sms_fallback_sent?'· also sent by SMS':''} ${c.user_safe?'· <b style="color:var(--ok)">USER REPORTS SAFE</b>':''}</div></div>
+ </div>
+ <div class="card wide"><h3>What the caller said · real recording</h3>
+  ${c.has_audio?`<audio controls preload="auto" src="/api/sos/${c.id}/audio"></audio>`:'<p class=d>No recording received yet (SMS-only or still uploading).</p>'}
+  <div class="label">Exact words${sp.language_name?` · ${e(sp.language_name)}`:''} (speech-to-text of the recording)</div>
+  <div class="said">${sp.original?e(sp.original):(a.status==='analysing'?'<span class=d>Transcribing…</span>':(c.transcript?e(c.transcript):'<span class=d>—</span>'))}</div>
+  ${c.transcript?`<div class="label">Recognised on the caller's phone</div><div class="tr">${e(c.transcript)}</div>`:''}
+  ${sp.english?`<div class="label">English · machine translation</div><div class="tr">${e(sp.english)}</div>`:''}
+ </div>
+ <div class="card"><h3>Location</h3><div id="map"></div><div class="d" style="margin-top:8px">${l?`${l.lat.toFixed(5)}, ${l.lon.toFixed(5)}${l.accuracy_m?' · ±'+Math.round(l.accuracy_m)+' m':''}${l.age_s!=null?' · fix '+Math.round(l.age_s/60)+' min old':''}${l.manual?' · MANUAL':''} · <a target=_blank style="color:#000;font-weight:700" href="https://maps.google.com/?q=${l.lat},${l.lon}">Open in Maps</a>`:'Location unknown'}</div></div>
+ <div class="card"><h3>Medical profile</h3>${(med.medical_flags||[]).map(x=>`<span class="tag yt">${e(FLAG[x]||x)}</span>`).join('')||'<span class=d>None given</span>'}
+  ${med.blood_group?`<span class="tag kt">Blood ${e(med.blood_group)}</span>`:''}
+  <h3 style="margin-top:16px">From the caller's words</h3><span class="tag">Crisis: ${v(f.crisis)}</span><span class="tag">People: ${v(f.headcount)}</span><span class="tag">Injured: ${v(f.injured)}</span><span class="tag">Floor: ${v(f.floor===0?'ground':f.floor)}</span>
+  <h3 style="margin-top:16px">Automatic assessment</h3>${a.status==='analysing'?'<span class=d>Analysing the recording…</span>':''}
+  ${tn.label?`<span class="tag kt">Tone: ${e(tn.label)}</span>`:''}${is.label&&is.label!=='unclear'?`<span class="tag yt">Likely: ${e(is.label)} · ${Math.round((is.confidence||0)*100)}%</span>`:''}
+  <div class=d style="margin-top:6px">${[...(tn.reasons||[]),...(is.reasons||[])].map(e).join(' · ')}</div></div>
+ <div class="card"><h3>Weather at the caller</h3>${w.error?`<p class=d>${e(w.error)}</p>`:w.now?`<div class="big">${e(w.temp_c)}°C <span style="font-weight:500;font-size:18px">${e(w.now)}</span></div>
+  <div class="d" style="margin-top:4px">Feels ${e(w.feels_like_c)}°C · humidity ${e(w.humidity)}% · wind ${e(w.wind_kmh)} km/h (gusts ${e(w.gust_kmh)}) · rain ${e(w.precip_mm)} mm · ${e(w.pressure_hpa)} hPa</div>
+  <div class="d">Next 48 h: ${e((w.forecast||[]).join(' → '))} · ${e(w.forecast_48h_rain_mm)} mm · gusts to ${e(w.forecast_max_gust_kmh)} km/h</div>
+  ${(w.alerts||[]).map(x=>`<div class=alert>⚠ ${e(x)}</div>`).join('')||'<div class=d style="margin-top:8px">No weather calamity signal.</div>'}`:'<p class=d>Loading…</p>'}
+  <h3 style="margin-top:16px">Earthquakes nearby · 48 h</h3>${(cx.quakes||[]).map(q=>`<div class=alert>M${e(q.mag)} · ${e(q.place)}</div>`).join('')||'<span class=d>None within 500 km</span>'}</div>
+ <div class="card"><h3>Respond</h3>${c.state!=='closed'?`<div style="display:flex;gap:8px;flex-wrap:wrap"><input class="f" id="eta" type="number" placeholder="ETA (min)" style="width:120px">
+  <select class="f" id="ins" style="flex:1">${INSTR.map((t,i)=>`<option value=${i} ${i===1?'selected':''}>${i?i+'. ':''}${t}</option>`).join('')}</select></div>
+  <div style="margin-top:12px;display:flex;gap:8px"><button class="act" onclick="ack('${c.id}')">Send rescue ACK</button><button class="act ghost" onclick="cls('${c.id}')">Close SOS</button></div>
+  <p class=d>The caller's phone shows the ACK and speaks it in Hindi.</p>`:`<p class=d>Closed ${e(c.closed_at)} · ${e(c.close_reason)}</p>`}</div>`;
+ setTimeout(()=>{if(!l)return;if(map)map.remove();map=L.map('map',{zoomControl:false}).setView([l.lat,l.lon],15);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-  L.circleMarker([l.lat,l.lon],{radius:12,color:'#000',weight:3,fillColor:'#F7C21B',fillOpacity:1}).addTo(map);},0);}
-async function ack(id){const t=document.getElementById('eta').value;await fetch(`/api/sos/${id}/ack`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eta_min:t===''?null:+t,instruction:+document.getElementById('ins').value})});load()}
-async function cls(id){if(!confirm('Close this SOS?'))return;await fetch(`/api/sos/${id}/close`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'resolved'})});load()}
-function ws(){const s=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');s.onopen=()=>live.textContent='LIVE';
- s.onmessage=()=>load();s.onclose=()=>{live.textContent='reconnecting…';setTimeout(ws,2000)}}
+  L.circleMarker([l.lat,l.lon],{radius:13,color:'#0B0B0B',weight:4,fillColor:'#F7C21B',fillOpacity:1}).addTo(map)},0)}
+async function ack(id){const t=document.getElementById('eta').value;await fetch(`/api/sos/${id}/ack`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eta_min:t===''?null:+t,instruction:+document.getElementById('ins').value})});window._k=null;load()}
+async function cls(id){if(!confirm('Close this SOS?'))return;await fetch(`/api/sos/${id}/close`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'resolved'})});window._k=null;load()}
+function ws(){const s=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');s.onopen=()=>live.textContent='● live';
+ s.onmessage=()=>load();s.onclose=()=>{live.textContent='○ reconnecting';setTimeout(ws,2000)}}
 setInterval(()=>{if(document.getElementById('app').style.display==='block')load()},8000);
-fetch('/api/sos').then(r=>{if(r.ok){document.getElementById('login').style.display='none';document.getElementById('app').style.display='block';load();ws();}});
+fetch('/api/sos').then(r=>{if(r.ok)show()});
 </script></body></html>

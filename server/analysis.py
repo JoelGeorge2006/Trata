@@ -54,14 +54,21 @@ def speech(path: str) -> dict:
     try:
         x, sr = _read_wav(path)
         m = _whisper()
-        segs, info = m.transcribe(x, task="translate", beam_size=1, vad_filter=True)
+        # 1) Exact words in the caller's own language (what they actually said).
+        osegs, info = m.transcribe(x, task="transcribe", beam_size=1, vad_filter=True, temperature=0.0,
+                                   condition_on_previous_text=False)
+        osegs = list(osegs)
+        original = " ".join(s.text.strip() for s in osegs).strip()
+        # 2) Machine translation to English (clearly labelled as such on the dashboard).
+        segs, _ = m.transcribe(x, task="translate", language=info.language, beam_size=1, vad_filter=True, temperature=0.0,
+                               condition_on_previous_text=False)
         segs = list(segs)
         english = " ".join(s.text.strip() for s in segs).strip()
         words = sum(len(s.text.split()) for s in segs)
         spoken = sum(max(0.0, s.end - s.start) for s in segs)
         return {
             "language": info.language, "language_name": LANG_NAMES.get(info.language, info.language),
-            "language_prob": round(float(info.language_probability), 2), "english": english,
+            "language_prob": round(float(info.language_probability), 2), "original": original, "english": english,
             "words_per_sec": round(words / spoken, 2) if spoken > 0.5 else None,
         }
     except Exception as e:
