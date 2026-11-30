@@ -87,6 +87,9 @@ class OnlineTest {
         assertEquals(Commands.Command.CANCEL, Commands.match("रुको"))
         assertEquals(Commands.Command.CANCEL, Commands.match("त्राता कैंसल"))
         assertEquals(Commands.Command.CANCEL, Commands.match("trata cancel"))
+        assertEquals(Commands.Command.WAKE_NOW, Commands.match("त्राता बचाओ तुरंत"))
+        assertEquals(Commands.Command.WAKE_NOW, Commands.match("trata bachao immediately"))
+        assertEquals(Commands.Command.WAKE_NOW, Commands.match("ट्राटा इमीडिएटली"))
         assertEquals(Commands.Command.CANCEL, Commands.match("बचाओ बिल्डिंग गिर गई त्राता कैंसिल"))
         assertEquals(Commands.Command.WAKE, Commands.match("बचाओ"), "reliability: bachao alone wakes (cancellable)")
         assertEquals(Commands.Command.WAKE, Commands.match("त्राता"))
@@ -254,6 +257,27 @@ class OnlineTest {
         val r = runFlowOrNull(api, "बचाओ त्राता कैंसल", rec)
         assertNull(r)
         assertTrue(api.created.isEmpty() && rec.sms.isEmpty() && rec.calls.isEmpty() && rec.saved.isEmpty())
+    }
+
+    @Test
+    fun `immediate sos calls without recording`() = runTest {
+        val rec = Recorder()
+        val api = FakeApi("ok")
+        val flow = OnlineSosFlow(FakeEars("never used"), mouth, api, { to, t -> rec.sms += to to t; true }, { rec.calls += it; true },
+            object : SosStore { override suspend fun save(r: SosRecord) { rec.saved += r } }, ctx, Clock { now }, {})
+        val r = flow.runImmediate("wake_now")
+        assertEquals(listOf("+919800000000"), rec.calls)
+        assertTrue(r.called && r.uploaded)
+        assertEquals("wake_now", api.created.single().trigger)
+        assertNull(api.created.single().transcript)
+    }
+
+    @Test
+    fun `status messages parse`() {
+        val s = ApiJson.decodeFromString(SosStatus.serializer(),
+            """{"id":"x","state":"open","messages":[{"id":"m1","at":"t","kind":"voice","text":"Help is coming","text_native":"मदद आ रही है","lang":"hi","has_audio":true,"ready":true}]}""")
+        assertEquals("मदद आ रही है", s.messages.single().textNative)
+        assertTrue(s.messages.single().hasAudio)
     }
 
     @Test

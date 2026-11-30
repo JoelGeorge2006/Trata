@@ -35,6 +35,8 @@ class Outbox(
     private val store: FileSosStore,
     private val location: LocationStore,
     private val speak: suspend (Utterance) -> Unit,
+    /** Plays one responder message (voice note, then the translation in the caller's language). */
+    private val playMessage: suspend (String, app.trata.core.online.ApiMessage) -> Unit = { _, _ -> },
 ) {
     /** The SOS shown on the Home screen (latest). */
     val current = MutableStateFlow<SosRecord?>(null)
@@ -124,6 +126,7 @@ class Outbox(
         if (!cur.uploaded) { flushSpeech(); return }
         val closedFor = cur.status?.closedAt?.let { runCatching { now - OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
         val interval = if (cur.status?.isClosed == true) 30_000L else 4_000L
+        playNewMessages()
         if ((closedFor == null || closedFor < 10 * 60_000) && now - lastPoll >= interval) {
             lastPoll = now
             val res = api.status(id)
@@ -149,6 +152,17 @@ class Outbox(
         val up = store.update(id) { it.copy(status = s) } ?: return
         current.value = up
         if (id == speechFor) speech.onStatus(s)?.let(pendingSpeech::addLast)
+    }
+
+    /** Responder messages: played once each, never during a phone call (they wait until it ends). */
+    private suspend fun playNewMessages() {
+        if (inCall(context)) return
+        val cur = current.value ?: return
+        val todo = cur.status?.messages.orEmpty().filter { it.ready && it.id !in cur.playedMessages }
+        for (m in todo) {
+            runCatching { playMessage(cur.request.id, m) }.onFailure { Log.w(TAG, "message play failed: ${it.javaClass.simpleName}") }
+            store.update(cur.request.id) { it.copy(playedMessages = it.playedMessages + m.id) }?.let { current.value = it }
+        }
     }
 
     private suspend fun flushSpeech() {

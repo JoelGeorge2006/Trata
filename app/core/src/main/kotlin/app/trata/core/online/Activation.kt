@@ -107,7 +107,9 @@ object Commands {
     private val trataParts = listOf("त्रात", "त्राट", "ट्राट", "ट्रात", "राता", "राटा", "्राता", "्राटा", "trat", "traat", "tratt")
     private const val TRATA = "त्राता"
 
-    enum class Command { WAKE, CANCEL }
+    enum class Command { WAKE, WAKE_NOW, CANCEL }
+
+    private val now = listOf("तुरंत", "तुरन्त", "फौरन", "इमीडिएटली", "इमिडिएटली", "immediately", "immediate", "turant", "turnt", "foran")
 
     private fun isBachao(t: String) = t in bachaoExact || bachao.any { t.startsWith(it) }
 
@@ -123,7 +125,9 @@ object Commands {
         if (t.any { w -> stop.any { w.startsWith(it) } }) return Command.CANCEL
         // Reliability first (the user's priority): any "bachao" in a short segment wakes Trata. A false wake is
         // harmless: the bubble shows Cancel and nothing is sent for 10 s. "Trata" alone (well recognised) also wakes.
-        if (t.any(::isBachao)) return Command.WAKE
+        val urgent = t.any { w -> now.any { w.startsWith(it) } }
+        if (t.any(::isBachao)) return if (urgent) Command.WAKE_NOW else Command.WAKE
+        if (urgent && t.any(::isTrataLike)) return Command.WAKE_NOW
         if (t.count(::isTrataLike) >= 1 && t.size <= 3) return Command.WAKE
         return null
     }

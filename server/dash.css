@@ -65,3 +65,15 @@ input.f,select.f{border:1px solid #e5e5e5;border-radius:12px;padding:11px;font-s
 .orb{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff7d6,#F7C21B 45%,#e8890f 75%);box-shadow:0 0 80px #F7C21B88;margin-bottom:12px;animation:br 3s ease-in-out infinite}@keyframes br{50%{transform:scale(1.05)}}
 #toast{position:fixed;right:28px;top:28px;background:var(--k);color:#fff;padding:14px 18px;border-radius:16px;box-shadow:0 10px 30px #0004;display:none;z-index:60;font-weight:600;max-width:360px}
 #toast b{color:var(--y)}
+
+.sevrow{display:flex;gap:22px;align-items:flex-start}
+.gauge{--v:50;width:132px;height:132px;border-radius:50%;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ background:radial-gradient(closest-side,#fff 78%,transparent 79% 100%),conic-gradient(var(--k) calc(var(--v)*1%),#f1f1f1 0)}
+.gauge b{font-size:40px;line-height:1}.gauge small{color:var(--d)}
+.dsum{font-size:20px;font-weight:800}
+.msgs{list-style:none;padding:0;margin:10px 0 0}.msgs li{display:flex;gap:12px;padding:8px 0;border-top:1px dashed #eee}.msgs time{color:var(--d);min-width:64px}
+.msgs audio{height:34px;margin-top:4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+:focus-visible{outline:3px solid #0B0B0B;outline-offset:2px;border-radius:10px}
+.q:focus-visible{outline:3px solid var(--y)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

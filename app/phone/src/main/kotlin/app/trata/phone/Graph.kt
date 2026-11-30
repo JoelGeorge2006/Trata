@@ -23,6 +23,7 @@ import app.trata.phone.audio.MicEars
 import app.trata.phone.data.SettingsStore
 import app.trata.phone.location.LocationStore
 import app.trata.phone.tts.ClipMouth
+import app.trata.phone.tts.MessagePlayer
 import app.trata.phone.tts.TtsMouth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,7 @@ class Graph(context: Context) {
     val online = MutableStateFlow(OnlineState())
     /** Wall-clock ms when the running countdown ends, or null. The countdown screen observes it. */
     val countdownEndsAt = MutableStateFlow<Long?>(null)
-    val outbox = Outbox(app, api, sosStore, location) { u -> mouth.say(u) }
+    val outbox = Outbox(app, api, sosStore, location, { u -> mouth.say(u) }) { sosId, m -> MessagePlayer.play(this, sosId, m) }
     /** Installed by the armed service: what to do with "Trata bachao" / "Trata ruko". */
     @Volatile var onCommand: (Commands.Command, String) -> Unit = { _, _ -> }
     val wake = WakeListener(app, engines, ears, { c, t -> onCommand(c, t) }, muted = { tts.isSpeaking() })

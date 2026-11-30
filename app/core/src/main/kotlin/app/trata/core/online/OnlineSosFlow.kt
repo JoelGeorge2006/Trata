@@ -53,6 +53,8 @@ data class SosRecord(
     val alert: TrataAlert,
     val audioPath: String? = null,
     val audioUploaded: Boolean = false,
+    /** Responder messages already played on this phone (never replay). */
+    val playedMessages: List<String> = emptyList(),
 )
 
 interface SosStore {
@@ -116,6 +118,10 @@ class OnlineSosFlow(
     private val extractor = Extractor(Language.HINDI)
     private var state = OnlineState()
     private fun update(f: (OnlineState) -> OnlineState) { state = f(state); onState(state) }
+
+    /** "Trata bachao turant / immediately": no recording, call and send right now. */
+    suspend fun runImmediate(trigger: String): SosRecord =
+        withContext(NonCancellable) { deliver(trigger, Heard(null)) }
 
     suspend fun run(trigger: String): SosRecord? {
         state = OnlineState()

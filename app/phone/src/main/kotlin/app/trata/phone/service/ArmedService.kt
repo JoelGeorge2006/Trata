@@ -121,6 +121,7 @@ class ArmedService : Service() {
         handle(synchronized(activation) {
             when (cmd) {
                 Commands.Command.WAKE -> activation.wakePhrase(now)
+                Commands.Command.WAKE_NOW -> null.also { startSos("wake_now", golden = false, immediate = true) }
                 Commands.Command.CANCEL -> null.also { cancelSos() }
             }
         })
@@ -188,7 +189,7 @@ class ArmedService : Service() {
         }.onFailure { Log.w(TAG, "overlay start blocked: ${it.javaClass.simpleName}") }
     }
 
-    private fun startSos(trigger: String, golden: Boolean) {
+    private fun startSos(trigger: String, golden: Boolean, immediate: Boolean = false) {
         if (sosJob?.isActive == true) return
         val g = graph
         g.online.value = app.trata.core.online.OnlineState(status = app.trata.core.online.OnlineStatus.PROMPTING)
@@ -224,7 +225,8 @@ class ArmedService : Service() {
                     onState = { g.online.value = it }, log = { Log.w(TAG, it) },
                 )
                 flow = f
-                val record = f.run(trigger)
+                // "Trata bachao turant / immediately": call and send now, no 10 s recording.
+                val record = if (immediate) f.runImmediate(trigger) else f.run(trigger)
                 if (record != null) g.outbox.onNewSos(record)
                 else {
                     g.online.value = app.trata.core.online.OnlineState()

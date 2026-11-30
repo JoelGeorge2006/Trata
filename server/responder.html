@@ -33,12 +33,12 @@
   <div class="side">
    <div class="filters" id="filters"></div>
    <input class="search" id="search" placeholder="Search name, phone, words…" oninput="render()">
-   <div id="queue"></div>
+   <div id="queue" role="list" aria-label="SOS queue"></div>
   </div>
-  <div id="detail"><div class="empty"><div class="orb"></div><b>No SOS selected</b><span>New calls appear here instantly.</span></div></div>
+  <div id="detail" aria-live="polite"><div class="empty"><div class="orb"></div><b>No SOS selected</b><span>New calls appear here instantly.</span></div></div>
  </div>
 </div></div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const INSTR=['No instruction','Help is on the way. Stay where you are.','Tap on pipes or walls when you hear rescuers.','Cover nose and mouth with cloth.','Move higher if safe.','Stay away from windows and glass.','Do not use the lift.','Save phone battery.','Shout when you hear rescuers.'];
@@ -69,14 +69,17 @@ function visible(){const q=(search.value||'').toLowerCase();return items.filter(
 function render(){const open=items.filter(c=>c.state!=='closed');kOpen.textContent=open.length;kCrit.textContent=open.filter(c=>c.urgency==='critical').length;kNew.textContent=open.filter(c=>!c.ack).length;
  filters.innerHTML=FILTERS.map(([k,l])=>`<button class="fb ${filter===k?'on':''}" onclick="filter='${k}';render()">${l}</button>`).join('');
  const vis=visible();
- queue.innerHTML=vis.map(c=>{const f=c.fields||{},a=c.analysis||{};const isNew=c.state!=='closed'&&!c.ack;return `<div class="q ${e(c.urgency)} ${c.id===sel?'sel':''}" data-id="${c.id}" onclick="sel='${c.id}';window._k=null;render()">
+ queue.innerHTML=vis.map(c=>{const f=c.fields||{},a=c.analysis||{};const isNew=c.state!=='closed'&&!c.ack;return `<div class="q ${e(c.urgency)} ${c.id===sel?'sel':''}" data-id="${c.id}" role="button" tabindex="0" aria-pressed="${c.id===sel}" aria-label="${e(c.user?.name)} ${e(c.urgency)} SOS" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="sel='${c.id}';window._k=null;render()">
  <div class="av">${e(initials(c.user?.name))}</div><div style="min-width:0;flex:1"><div class="t">${e(c.user?.name||'Unknown')}
  ${isNew?'<span class="badge pulse">NEW</span>':''}${c.sms_fallback_sent?'<span class="badge sms">SMS</span>':''}${c.user_safe?'<span class="badge safe">SAFE</span>':''}</div>
  <div class="s">${e((c.urgency||'').toUpperCase())} · ${e(a.issue?.label&&a.issue.label!=='unclear'?a.issue.label:(f.crisis||'emergency'))} · ${e(ago(c.received_at))}</div>
  <div class="s">${e(a.speech?.english||c.transcript||'')}</div></div></div>`}).join('')||`<p class=d style="padding:8px">No ${filter==='all'?'':filter} SOS.</p>`;
  const c=items.find(x=>x.id===sel);if(c){const k=JSON.stringify(c);if(k!==window._k){window._k=k;detail_(c)}}}
 
-function detail_(c){const f=c.fields||{},a=c.analysis||{},sp=a.speech||{},tn=a.tone||{},is=a.issue||{},cx=c.context||{},w=cx.weather||{},l=c.last_location||c.location,
+function detail_(c){const keep={msg:document.getElementById('msgtext')?.value||'',eta:document.getElementById('eta')?.value||'',ins:document.getElementById('ins')?.value,focus:document.activeElement?.id,sid:window._shown};
+ setTimeout(()=>{if(keep.sid!==c.id)return;const m=document.getElementById('msgtext');if(m)m.value=keep.msg;const t=document.getElementById('eta');if(t)t.value=keep.eta;
+  const i=document.getElementById('ins');if(i&&keep.ins)i.value=keep.ins;if(keep.focus)document.getElementById(keep.focus)?.focus()},0);window._shown=c.id;
+ const as=c.assessment||{};const f=c.fields||{},a=c.analysis||{},sp=a.speech||{},tn=a.tone||{},is=a.issue||{},cx=c.context||{},w=cx.weather||{},l=c.last_location||c.location,
  med=(c.medical?.medical_flags?.length||c.medical?.blood_group?c.medical:c.profile)||{};
  const delivery=c.sms_fallback_sent?'SMS first, then internet':'Internet';
  detail.innerHTML=`
@@ -94,7 +97,17 @@ function detail_(c){const f=c.fields||{},a=c.analysis||{},sp=a.speech||{},tn=a.t
   <div class="lbl">Exact words${sp.language_name?' · '+e(sp.language_name):''}</div>
   <div class="orig">${sp.original?e(sp.original):(c.transcript?e(c.transcript):'<span class=d>—</span>')}</div>
   ${c.transcript&&sp.original?`<div class="lbl">Heard on the caller's phone</div><div class="orig" style="font-size:16px">${e(c.transcript)}</div>`:''}
-  <div class="d" style="margin-top:10px">${sp.asr_model?`Speech-to-text: ${e(sp.asr_model)} · translation: ${e(sp.translation_engine||'')}`:''}</div>
+  ${sp.alt_english&&sp.alt_english!==sp.english?`<div class="lbl">English from the recording (second opinion)</div><div class="orig" style="font-size:16px">${e(sp.alt_english)}</div>`:''}
+  <div class="d" style="margin-top:10px">${sp.asr_model?`Speech-to-text: ${e(sp.asr_model)} · translation: ${e(sp.translation_engine||'')} of the ${e(sp.translated_from||'recording')}`:''}${tn.noise?` · background: ${e(tn.noise)}`:''}</div>
+ </div>
+
+ <div class="card wide sev"><h3>Severity & disaster assessment <span>${as.severity?e(as.severity.level.toUpperCase()):''}</span></h3>
+  ${as.severity?`<div class="sevrow"><div class="gauge" style="--v:${as.severity.score}" role="img" aria-label="Severity ${as.severity.score} out of 100"><b>${as.severity.score}</b><small>/100</small></div>
+   <div style="flex:1"><div class="dsum">${e(as.disaster?.summary||'')}</div>
+   <div class=d style="margin-top:6px">${(as.severity.reasons||[]).map(e).join(' · ')}</div>
+   ${(as.disaster?.signals||[]).map(x=>`<div class=alert>${e(x)}</div>`).join('')}
+   ${(cx.news||[]).length?`<div class="lbl">Local news · ${e(cx.place||'')}</div>${cx.news.map(n=>`<div><a target=_blank href="${e(n.link)}">${e(n.title)}</a></div>`).join('')}`:`<div class="d" style="margin-top:6px">No disaster news for ${e(cx.place||'this area')} in the last 48 h · GDACS: ${(cx.gdacs||[]).length?cx.gdacs.length+' alert(s)':'none nearby'}</div>`}
+   </div></div>`:'<p class=d>Assessing…</p>'}
  </div>
 
  <div class="card"><h3>Situation</h3>
@@ -124,12 +137,30 @@ function detail_(c){const f=c.fields||{},a=c.analysis||{},sp=a.speech||{},tn=a.t
  <div class="card"><h3>Respond</h3>${c.state!=='closed'?`<div style="display:flex;gap:8px;flex-wrap:wrap"><input class="f" id="eta" type="number" min="0" max="254" placeholder="ETA (min)" style="width:120px">
   <select class="f" id="ins" style="flex:1">${INSTR.map((t,i)=>`<option value=${i} ${i===1?'selected':''}>${i?i+'. ':''}${t}</option>`).join('')}</select></div>
   <div style="margin-top:12px;display:flex;gap:8px"><button class="act" id="ackbtn" onclick="ack('${c.id}')">Send rescue ACK</button><button class="act ghost" onclick="cls('${c.id}')">Close SOS</button></div>
-  <p class=d>The caller's phone shows the ACK and speaks it in Hindi.</p>`:`<p class=d>Closed ${e(hm(c.closed_at))} · ${e(c.close_reason)}</p>`}</div>`;
+  <p class=d>The caller's phone shows the ACK and speaks it in Hindi.</p>`:`<p class=d>Closed ${e(hm(c.closed_at))} · ${e(c.close_reason)}</p>`}
+  <div class="lbl">Message the caller · plays on their phone even if the call isn't answered</div>
+  <div style="display:flex;gap:8px;margin-top:6px"><label for="msgtext" class="sr">Message</label><input class="f" id="msgtext" style="flex:1" placeholder="Type in English: it is translated to the caller's language" onkeydown="if(event.key==='Enter')sendText('${c.id}')">
+   <button class="act" id="msgsend" onclick="sendText('${c.id}')">Send</button>
+   <button class="act ghost" id="recbtn" aria-pressed="false" onclick="toggleRec('${c.id}')">🎙 Record voice</button></div>
+  <ul class="msgs">${(c.messages||[]).map(m=>`<li><time>${e(hm(m.at))}</time><div>${m.kind==='voice'?'🎙 ':''}${e(m.text||'(voice note)')}${m.text_native&&m.text_native!==m.text?`<div class=d>→ ${e(m.text_native)}</div>`:''}${m.has_audio?`<audio controls src="/api/sos/${c.id}/messages/${m.id}/audio"></audio>`:''}${m.ready?'':' <span class=d>· translating…</span>'}</div></li>`).join('')}</ul>
+ </div>`;
  setTimeout(()=>{if(!l||!window.L)return;if(map)map.remove();map=L.map('map',{zoomControl:false}).setView([l.lat,l.lon],16);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
   if(l.accuracy_m)L.circle([l.lat,l.lon],{radius:l.accuracy_m,color:'#F7C21B',weight:1,fillOpacity:.15}).addTo(map);
   L.circleMarker([l.lat,l.lon],{radius:13,color:'#0B0B0B',weight:4,fillColor:'#F7C21B',fillOpacity:1}).addTo(map)},0)}
 async function ack(id){const t=document.getElementById('eta').value;await fetch(`/api/sos/${id}/ack`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eta_min:t===''?null:+t,instruction:+document.getElementById('ins').value})});toast('<b>ACK sent</b> · the caller will hear it');window._k=null;load()}
+async function sendText(id){const t=document.getElementById('msgtext');if(!t.value.trim())return;
+ const r=await fetch(`/api/sos/${id}/messages`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t.value})});
+ toast(r.ok?'<b>Message sent</b> · the caller will hear it':'Message failed');t.value='';window._k=null;load()}
+let rec=null,chunks=[];
+async function toggleRec(id){const b=document.getElementById('recbtn');
+ if(rec){rec.stop();return}
+ try{const st=await navigator.mediaDevices.getUserMedia({audio:true});rec=new MediaRecorder(st);chunks=[];
+  rec.ondataavailable=ev=>chunks.push(ev.data);
+  rec.onstop=async()=>{st.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});rec=null;b.textContent='🎙 Record voice';b.setAttribute('aria-pressed','false');
+   const r=await fetch(`/api/sos/${id}/messages`,{method:'POST',headers:{'Content-Type':(blob.type||'audio/webm').split(';')[0]},body:blob});
+   toast(r.ok?'<b>Voice note sent</b> · plays on the caller\'s phone':'Voice note failed');window._k=null;load()};
+  rec.start();b.textContent='⏹ Stop & send';b.setAttribute('aria-pressed','true')}catch(err){toast('Microphone not available: '+e(err.message))}}
 async function cls(id){if(!confirm('Close this SOS?'))return;await fetch(`/api/sos/${id}/close`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:'resolved'})});window._k=null;load()}
 function ws(){const s=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');s.onopen=()=>live.innerHTML='<b>●</b> live';
  s.onmessage=()=>load();s.onclose=()=>{live.textContent='○ reconnecting';setTimeout(ws,2000)}}
@@ -145,6 +176,7 @@ if (new URLSearchParams(location.search).has('annotate')) {
   const { Agentation } = await import('https://esm.sh/agentation@3.1.2?deps=react@18.3.1,react-dom@18.3.1');
   const host = document.createElement('div'); host.id = 'agentation-root'; document.body.appendChild(host);
   createRoot(host).render(React.createElement(Agentation));
+  window.__agentation = true;
 }
 </script>
 </body></html>

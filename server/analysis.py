@@ -61,6 +61,23 @@ def translate_to_english(text: str, source: Optional[str]) -> tuple[Optional[str
     return None, "unavailable"
 
 
+def warm_up() -> None:
+    try:
+        _whisper()
+    except Exception as e:  # pragma: no cover
+        print(f"whisper unavailable: {e}")
+
+
+def _read_wav(path: str) -> tuple[np.ndarray, int]:
+    with wave.open(path) as w:
+        sr = w.getframerate()
+        ch = w.getnchannels()
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    if ch > 1:
+        x = x.reshape(-1, ch).mean(axis=1)
+    return x, sr
+
+
 LANG_NAMES = {"hi": "Hindi", "ta": "Tamil", "en": "English", "bn": "Bengali", "te": "Telugu", "mr": "Marathi", "gu": "Gujarati",
               "kn": "Kannada", "ml": "Malayalam", "pa": "Punjabi", "ur": "Urdu", "ne": "Nepali", "or": "Odia"}
 
@@ -78,8 +95,12 @@ def speech(path: str, phone_text: Optional[str] = None, phone_lang: str = "hi") 
         #    recording gave nothing; Whisper's built-in translation is only the offline fallback.
         lang = info.language
         source_text = original or (phone_text or "")
-        if not original and phone_text:
-            lang = phone_lang
+        # The phone's on-device Indic model is more accurate for its own language than Whisper: translate that.
+        if phone_text and (not original or info.language == phone_lang):
+            source_text, lang = phone_text, phone_lang
+        alt_english = None
+        if original and source_text != original:
+            alt_english, _ = translate_to_english(original, info.language)
         english, engine = translate_to_english(source_text, lang)
         segs = osegs
         if english is None and source_text:
@@ -92,7 +113,8 @@ def speech(path: str, phone_text: Optional[str] = None, phone_lang: str = "hi") 
         return {
             "language": info.language, "language_name": LANG_NAMES.get(info.language, info.language),
             "language_prob": round(float(info.language_probability), 2), "original": original, "english": english,
-            "translation_engine": engine, "asr_model": f"whisper {MODEL_NAME}",
+            "translation_engine": engine, "asr_model": f"whisper {MODEL_NAME}", "alt_english": alt_english,
+            "translated_from": "phone transcript" if source_text == (phone_text or None) else "recording",
             "words_per_sec": round(words / spoken, 2) if spoken > 0.5 else None,
         }
     except Exception as e:
@@ -130,7 +152,12 @@ def tone(path: str, words_per_sec: Optional[float]) -> dict:
         elif score >= 2: label = "panicked"
         elif score == 1: label = "distressed"
         else: label = "calm"
-        return {"label": label, "loudness_db": round(loud_db, 1), "pitch_variation": round(pv, 2), "speech_fraction": round(voiced, 2), "reasons": reasons}
+        noise_db = 20 * math.log10(max(float(np.percentile(rms_a, 15)), 1e-5))
+        if noise_db > -30: noise = "very loud surroundings (crowd, water, wind, machinery or fire)"
+        elif noise_db > -42: noise = "noticeable background noise"
+        else: noise = "quiet surroundings"
+        return {"label": label, "loudness_db": round(loud_db, 1), "pitch_variation": round(pv, 2), "speech_fraction": round(voiced, 2),
+                "reasons": reasons, "noise_db": round(noise_db, 1), "noise": noise}
     except Exception as e:
         return {"label": "unknown", "error": type(e).__name__}
 
@@ -195,6 +222,9 @@ def address(lat: float, lon: float) -> Optional[str]:
 
 def context(lat: float, lon: float) -> dict:
     out: dict[str, Any] = {"lat": lat, "lon": lon, "address": address(lat, lon)}
+    out["place"] = place_name(lat, lon)
+    out["news"] = news(out["place"])
+    out["gdacs"] = gdacs(lat, lon)
     try:
         r = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=8, params={
             "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 2,
@@ -231,3 +261,153 @@ def context(lat: float, lon: float) -> dict:
     except Exception:
         out["quakes"] = []
     return out
+
+
+DISASTER_WORDS = ["flood", "fire", "earthquake", "landslide", "collapse", "cyclone", "storm", "stampede", "gas leak", "explosion",
+                  "heavy rain", "cloudburst", "accident", "blast", "tsunami"]
+
+
+def news(place: Optional[str]) -> list:
+    """Recent disaster headlines for the caller's area (Google News RSS, no key)."""
+    if not place:
+        return []
+    try:
+        import xml.etree.ElementTree as ET
+        from email.utils import parsedate_to_datetime
+        from datetime import datetime, timezone, timedelta
+        q = f'"{place}" (' + " OR ".join(DISASTER_WORDS[:11]) + ") when:2d"
+        r = httpx.get("https://news.google.com/rss/search", timeout=8, params={"q": q, "hl": "en-IN", "gl": "IN", "ceid": "IN:en"})
+        out = []
+        for it in ET.fromstring(r.text).iter("item"):
+            title = (it.findtext("title") or "").strip()
+            when = it.findtext("pubDate")
+            try:
+                if datetime.now(timezone.utc) - parsedate_to_datetime(when) > timedelta(days=2):
+                    continue
+            except Exception:
+                pass
+            if any(w in title.lower() for w in DISASTER_WORDS):
+                out.append({"title": title, "link": it.findtext("link"), "at": when})
+            if len(out) >= 5:
+                break
+        return out
+    except Exception:
+        return []
+
+
+def gdacs(lat: float, lon: float) -> list:
+    """Active global disaster alerts (GDACS) within ~700 km."""
+    try:
+        r = httpx.get("https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP", timeout=8)
+        out = []
+        for f in r.json().get("features", []):
+            x, y = f["geometry"]["coordinates"][:2]
+            d = math.dist((lat, lon), (y, x)) * 111
+            if d < 700:
+                p = f["properties"]
+                out.append({"type": p.get("eventtype"), "name": p.get("name") or p.get("eventname"), "level": p.get("alertlevel"),
+                            "km": round(d)})
+        return out[:5]
+    except Exception:
+        return []
+
+
+def place_name(lat: float, lon: float) -> Optional[str]:
+    try:
+        r = httpx.get("https://nominatim.openstreetmap.org/reverse", timeout=8, headers={"User-Agent": "trata-base-station/1.0"},
+                      params={"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 10})
+        a = r.json().get("address", {})
+        return a.get("city") or a.get("town") or a.get("county") or a.get("state_district") or a.get("state")
+    except Exception:
+        return None
+
+
+CRITICAL_WORDS = ["unconscious", "not breathing", "can't breathe", "cannot breathe", "bleeding", "blood", "trapped", "fire", "drowning",
+                  "dying", "heart attack", "crushed", "stuck", "pregnant", "child", "baby", "collapsed", "gas"]
+
+
+def severity(phone_urgency: Optional[str], fields: dict, english: str, tone: dict, medical: list, ctx: dict, nearby: list) -> dict:
+    """0-100 severity from what was said, background noise, emotion, injuries, medical needs, weather, news and nearby SOS."""
+    score, why = 0.0, []
+    base = {"critical": 45, "high": 30, "low": 12}.get(phone_urgency or "", 15)
+    score += base; why.append(f"phone urgency {phone_urgency or '?'} (+{base})")
+    t = (english or "").lower()
+    hits = [w for w in CRITICAL_WORDS if w in t]
+    if hits:
+        add = min(20, 6 * len(hits)); score += add; why.append("said: " + ", ".join(hits[:4]) + f" (+{add})")
+    inj = fields.get("injured")
+    if isinstance(inj, int) and inj > 0:
+        add = min(12, 4 * inj); score += add; why.append(f"{inj} injured (+{add})")
+    hc = fields.get("headcount")
+    if isinstance(hc, int) and hc >= 3:
+        score += 4; why.append(f"{hc} people (+4)")
+    lab = (tone or {}).get("label", "")
+    if lab.startswith("panicked"): score += 8; why.append("panicked voice (+8)")
+    elif lab.startswith("weak") or lab.startswith("silent"): score += 10; why.append("weak / no voice (+10)")
+    elif lab == "distressed": score += 4; why.append("distressed voice (+4)")
+    if (tone or {}).get("noise_db", -99) > -30: score += 4; why.append("loud surroundings (+4)")
+    risky = [m for m in medical or [] if m in ("diabetic_insulin", "cannot_walk", "cardiac", "pregnant", "dialysis", "elderly", "child")]
+    if risky: add = min(10, 3 * len(risky)); score += add; why.append("medical: " + ", ".join(risky) + f" (+{add})")
+    w = (ctx or {}).get("weather") or {}
+    if w.get("alerts"): score += 6; why.append("weather alert at location (+6)")
+    if (ctx or {}).get("news"): score += 5; why.append("disaster news nearby (+5)")
+    if (ctx or {}).get("gdacs"): score += 5; why.append("GDACS alert nearby (+5)")
+    if nearby: add = min(12, 4 * len(nearby)); score += add; why.append(f"{len(nearby)} other SOS within 2 km (+{add})")
+    score = int(min(100, round(score)))
+    level = "critical" if score >= 70 else "high" if score >= 45 else "moderate" if score >= 25 else "low"
+    return {"score": score, "level": level, "reasons": why}
+
+
+def disaster(issue_label: Optional[str], ctx: dict, nearby: list) -> dict:
+    """Is this part of a wider disaster? Climate data + news + GDACS + other SOS at the same place."""
+    signals = []
+    w = (ctx or {}).get("weather") or {}
+    for a in w.get("alerts", []): signals.append("weather: " + a)
+    for n in (ctx or {}).get("news", [])[:3]: signals.append("news: " + n["title"])
+    for g in (ctx or {}).get("gdacs", [])[:3]: signals.append(f"GDACS {g['level']} {g['type']}: {g['name']} ({g['km']} km)")
+    for q in (ctx or {}).get("quakes", [])[:2]: signals.append(f"earthquake M{q['mag']} {q['place']}")
+    if nearby: signals.append(f"{len(nearby)} other SOS within 2 km in 24 h: " + ", ".join(sorted({n or 'unclear' for n in nearby})))
+    wide = len(signals) >= 2 or len(nearby) >= 2
+    return {"wider_event_likely": wide, "signals": signals,
+            "summary": ("Possible wider disaster around the caller" if wide else "Looks like an individual emergency") +
+                       (f" ({issue_label})" if issue_label and issue_label != "unclear" else "")}
+
+
+def translate(text: str, target: str, source: str = "auto") -> Optional[str]:
+    """Text translation to [target] (responder -> caller's language)."""
+    if not text or not text.strip():
+        return None
+    try:
+        r = httpx.get("https://translate.googleapis.com/translate_a/single", timeout=8,
+                      params={"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text})
+        return "".join(part[0] for part in r.json()[0] if part and part[0]).strip() or None
+    except Exception:
+        return None
+
+
+def decode_any(path: str) -> np.ndarray:
+    """Any audio file (wav / browser webm-opus / ogg / m4a) -> 16 kHz mono float32."""
+    if path.endswith(".wav"):
+        x, sr = _read_wav(path)
+        if sr != 16000:
+            x = np.interp(np.arange(0, len(x), sr / 16000), np.arange(len(x)), x).astype(np.float32)
+        return x
+    import av
+    out = []
+    with av.open(path) as c:
+        rs = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        for frame in c.decode(audio=0):
+            for o in rs.resample(frame):
+                out.append(o.to_ndarray().reshape(-1))
+        for o in rs.resample(None):
+            out.append(o.to_ndarray().reshape(-1))
+    return (np.concatenate(out).astype(np.float32) / 32768) if out else np.zeros(0, np.float32)
+
+
+def transcribe_any(path: str) -> str:
+    """Responder voice note (webm/ogg/wav) -> text in the spoken language."""
+    try:
+        segs, _ = _whisper().transcribe(decode_any(path), task="transcribe", beam_size=1, vad_filter=True, condition_on_previous_text=False)
+        return " ".join(x.text.strip() for x in segs).strip()
+    except Exception:
+        return ""

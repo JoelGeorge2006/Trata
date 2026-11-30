@@ -90,10 +90,19 @@ _db.executescript(
         closed_at TEXT, close_reason TEXT, updated_at TEXT NOT NULL, last_location TEXT, last_battery_pct INTEGER,
         last_update_at TEXT, sms_fallback_sent INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS extra (sos_id TEXT PRIMARY KEY, audio_path TEXT, analysis TEXT, context TEXT);
+    CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, sos_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL,
+        text TEXT, text_native TEXT, lang TEXT, audio_path TEXT, ready INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS updates (id TEXT PRIMARY KEY, sos_id TEXT NOT NULL, body TEXT NOT NULL,
         received_at TEXT NOT NULL);
     """
 )
+
+# Migrations (after the tables exist, so a fresh database gets them too).
+for _sql in ("ALTER TABLE extra ADD COLUMN assessment TEXT",):
+    try:
+        _db.execute(_sql)
+    except sqlite3.OperationalError:
+        pass  # column already there
 
 
 def q(sql: str, args: tuple = (), one: bool = False):
@@ -173,8 +182,14 @@ def profile_json(user_id: str) -> Optional[dict]:
     return {"medical_flags": json.loads(p["medical_flags"]), "blood_group": p["blood_group"], "updated_at": p["updated_at"]}
 
 
+def messages_json(sid: str) -> list:
+    return [{"id": m["id"], "at": m["at"], "kind": m["kind"], "text": m["text"], "text_native": m["text_native"],
+             "lang": m["lang"], "has_audio": bool(m["audio_path"]), "ready": bool(m["ready"])}
+            for m in q("SELECT * FROM messages WHERE sos_id=? ORDER BY at", (sid,))]
+
+
 def status_json(s: sqlite3.Row) -> dict:
-    return {
+    return {"messages": messages_json(s["id"]),
         "id": s["id"], "state": s["state"], "received_at": s["received_at"], "user_safe": bool(s["user_safe"]),
         "ack": json.loads(s["ack"]) if s["ack"] else None, "closed_at": s["closed_at"], "close_reason": s["close_reason"],
         "updated_at": s["updated_at"],
@@ -188,9 +203,43 @@ AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 def extra(sid: str) -> dict:
     e = q("SELECT * FROM extra WHERE sos_id=?", (sid,), one=True)
     if not e:
-        return {"has_audio": False, "analysis": None, "context": None}
+        return {"has_audio": False, "analysis": None, "context": None, "assessment": None}
     return {"has_audio": bool(e["audio_path"]), "analysis": json.loads(e["analysis"]) if e["analysis"] else None,
-            "context": json.loads(e["context"]) if e["context"] else None}
+            "context": json.loads(e["context"]) if e["context"] else None,
+            "assessment": json.loads(e["assessment"]) if e["assessment"] else None}
+
+
+def nearby_cases(sid: str) -> list:
+    """Crisis labels of OTHER SOS within ~2 km in the last 24 h."""
+    me = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not me:
+        return []
+    loc = json.loads(me["request"]).get("location") or {}
+    if not isinstance(loc.get("lat"), (int, float)):
+        return []
+    out = []
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).astimezone().isoformat()
+    for o in q("SELECT * FROM sos WHERE id<>? AND received_at>?", (sid, since)):
+        r = json.loads(o["request"])
+        l2 = r.get("location") or {}
+        if isinstance(l2.get("lat"), (int, float)) and abs(l2["lat"] - loc["lat"]) < 0.018 and abs(l2["lon"] - loc["lon"]) < 0.018:
+            ex = extra(o["id"])
+            out.append(((ex.get("analysis") or {}).get("issue") or {}).get("label") or (r.get("fields") or {}).get("crisis"))
+    return out
+
+
+def assess(sid: str) -> None:
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not s:
+        return
+    req, ex = json.loads(s["request"]), extra(sid)
+    an, ctx = ex.get("analysis") or {}, ex.get("context") or {}
+    near = nearby_cases(sid)
+    med = (req.get("medical") or {}).get("medical_flags") or ((profile_json(s["user_id"]) or {}).get("medical_flags") or [])
+    sev = analysis.severity(req.get("urgency"), req.get("fields") or {}, (an.get("speech") or {}).get("english", ""),
+                            an.get("tone") or {}, med, ctx, near)
+    dis = analysis.disaster((an.get("issue") or {}).get("label") or (req.get("fields") or {}).get("crisis"), ctx, near)
+    set_extra(sid, assessment={"severity": sev, "disaster": dis, "nearby": near})
 
 
 def set_extra(sid: str, **kv) -> None:
@@ -207,6 +256,7 @@ def push(kind: str, sid: str) -> None:
 
 def bg_context(sid: str, lat: float, lon: float) -> None:
     set_extra(sid, context=analysis.context(lat, lon))
+    assess(sid)
     push("sos.updated", sid)
 
 
@@ -222,6 +272,7 @@ def bg_audio(sid: str, path: str) -> None:
     ctx = extra(sid).get("context") or {}
     isu = analysis.issue(sp.get("english", ""), (req.get("fields") or {}).get("crisis"), ctx)
     set_extra(sid, analysis={"status": "done", "speech": sp, "tone": tn, "issue": isu})
+    assess(sid)
     print(f"{now()} SOS {sid[:6]} analysed: {sp.get('language')} tone={tn.get('label')} issue={isu.get('label')}")
     push("sos.updated", sid)
 
@@ -390,6 +441,8 @@ async def create_sos(req: Request):
     loc = b.get("location") or {}
     if isinstance(loc.get("lat"), (int, float)) and isinstance(loc.get("lon"), (int, float)):
         threading.Thread(target=bg_context, args=(sid, float(loc["lat"]), float(loc["lon"])), daemon=True).start()
+    else:
+        threading.Thread(target=lambda: (assess(sid), push("sos.updated", sid)), daemon=True).start()
     await broadcast("sos.created", sid)
     return JSONResponse(status_json(q("SELECT * FROM sos WHERE id=?", (sid,), one=True)), status_code=201)
 
@@ -456,6 +509,62 @@ async def get_audio(sid: str, req: Request):
     if not e or not e["audio_path"] or not Path(e["audio_path"]).is_file():
         return err("not_found", "no audio", 404)
     return FileResponse(e["audio_path"], media_type="audio/wav")
+
+
+def bg_message(mid: str, sid: str) -> None:
+    m = q("SELECT * FROM messages WHERE id=?", (mid,), one=True)
+    s = q("SELECT * FROM sos WHERE id=?", (sid,), one=True)
+    if not m or not s:
+        return
+    lang = (json.loads(s["request"]).get("language") or "hi")[:5]
+    text = m["text"] or (analysis.transcribe_any(m["audio_path"]) if m["audio_path"] else "")
+    native = analysis.translate(text, lang) if text else None
+    q("UPDATE messages SET text=?, text_native=?, lang=?, ready=1 WHERE id=?", (text, native or text, lang, mid))
+    q("UPDATE sos SET updated_at=? WHERE id=?", (now(), sid))
+    push("sos.updated", sid)
+
+
+@app.post("/api/sos/{sid}/messages")
+async def post_message(sid: str, req: Request):
+    """Responder -> caller: a typed text (JSON {"text"}) or a voice note (audio/* body). Delivered to the phone by its status
+    poll even if the call was not picked up; the phone plays the voice, then speaks the translation in the caller's language."""
+    if not responder_ok(req):
+        return err("forbidden", "responder login required", 403)
+    if not q("SELECT 1 FROM sos WHERE id=?", (sid,), one=True):
+        return err("not_found", "no such SOS", 404)
+    mid = secrets.token_hex(8)
+    ctype = req.headers.get("content-type", "")
+    if ctype.startswith("audio/"):
+        data = await req.body()
+        if not 100 < len(data) < 5_000_000:
+            return err("validation_error", "audio must be 100 B - 5 MB", 422)
+        ext = "webm" if "webm" in ctype else "ogg" if "ogg" in ctype else "m4a" if ("mp4" in ctype or "m4a" in ctype) else "wav"
+        path = AUDIO_DIR / f"msg-{mid}.{ext}"
+        path.write_bytes(data)
+        q("INSERT INTO messages(id,sos_id,at,kind,audio_path) VALUES(?,?,?,?,?)", (mid, sid, now(), "voice", str(path)))
+    else:
+        b = await body(req) or {}
+        text = str(b.get("text", "")).strip()[:500]
+        if not text:
+            return err("validation_error", "text required", 422)
+        q("INSERT INTO messages(id,sos_id,at,kind,text) VALUES(?,?,?,?,?)", (mid, sid, now(), "text", text))
+    threading.Thread(target=bg_message, args=(mid, sid), daemon=True).start()
+    await broadcast("sos.updated", sid)
+    return {"id": mid}
+
+
+@app.get("/api/sos/{sid}/messages/{mid}/audio")
+async def message_audio(sid: str, mid: str, req: Request):
+    if not responder_ok(req):
+        s, e = owned(req, sid)
+        if e:
+            return e
+    m = q("SELECT * FROM messages WHERE id=? AND sos_id=?", (mid, sid), one=True)
+    if not m or not m["audio_path"] or not Path(m["audio_path"]).is_file():
+        return err("not_found", "no audio", 404)
+    p = Path(m["audio_path"])
+    mt = {"webm": "audio/webm", "ogg": "audio/ogg", "m4a": "audio/mp4", "wav": "audio/wav"}.get(p.suffix[1:], "application/octet-stream")
+    return FileResponse(p, media_type=mt)
 
 
 @app.get("/api/sos/{sid}/status")

@@ -39,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -152,6 +154,7 @@ private fun Overlay(onCancel: () -> Unit, onDone: () -> Unit) {
                 if (recording) {
                     Box(
                         Modifier.size(56.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape)
+                            .semantics { contentDescription = "Cancel the SOS. Nothing will be sent." }
                             .clickable(onClick = onCancel),
                         contentAlignment = Alignment.Center,
                     ) { Text("✕", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }

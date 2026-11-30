@@ -57,6 +57,19 @@ data class UpdateRequest(
 @Serializable
 data class Ack(val at: String? = null, @SerialName("eta_min") val etaMin: Int? = null, val instruction: Int = 0)
 
+/** Responder -> caller message (typed or voice). [textNative] is already translated to the caller's language. */
+@Serializable
+data class ApiMessage(
+    val id: String,
+    val at: String? = null,
+    val kind: String = "text",
+    val text: String? = null,
+    @SerialName("text_native") val textNative: String? = null,
+    val lang: String? = null,
+    @SerialName("has_audio") val hasAudio: Boolean = false,
+    val ready: Boolean = false,
+)
+
 @Serializable
 data class SosStatus(
     val id: String,
@@ -67,6 +80,7 @@ data class SosStatus(
     @SerialName("closed_at") val closedAt: String? = null,
     @SerialName("close_reason") val closeReason: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
+    val messages: List<ApiMessage> = emptyList(),
 ) {
     val isClosed: Boolean get() = state == "closed"
 }

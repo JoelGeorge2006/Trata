@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -84,7 +86,9 @@ fun HomeScreen() {
         Orb(level = if (wake.running) 0.12f else 0.02f, size = 260)
         Spacer(Modifier.height(20.dp))
         Box(
-            Modifier.size(96.dp).clip(CircleShape).background(Palette.ink).clickable { ArmedService.send(ctx, ArmedService.ACTION_SOS) },
+            Modifier.size(96.dp).clip(CircleShape).background(Palette.ink)
+                .semantics { contentDescription = "Ask for help. Records 10 seconds, sends your SOS and calls the rescue team." }
+                .clickable { ArmedService.send(ctx, ArmedService.ACTION_SOS) },
             contentAlignment = Alignment.Center,
         ) { MicGlyph(Color.White) }
         Spacer(Modifier.height(10.dp))
@@ -117,6 +121,13 @@ private fun LastSos(r: SosRecord) {
         val t = r.request.transcript
         Text(if (t.isNullOrBlank()) "(no speech recognised)" else "“$t”", color = Palette.text, fontSize = 17.sp)
         Text(r.request.createdAt.take(16).replace('T', ' ') + if (r.called) " · call placed" else "", color = Palette.dim, fontSize = 13.sp)
+        r.status?.messages?.filter { it.ready }?.takeIf { it.isNotEmpty() }?.let { ms ->
+            Text("Messages from the rescue team", color = Palette.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            ms.takeLast(3).forEach { m ->
+                Text((if (m.hasAudio) "🎙 " else "💬 ") + (m.textNative ?: m.text ?: "(voice note)"), color = Palette.text, fontSize = 16.sp,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFF4CC)).padding(10.dp))
+            }
+        }
         if (!closed && !r.userSafe) {
             Button(
                 onClick = { ArmedService.send(ctx, ArmedService.ACTION_SAFE, r.request.id) },

@@ -117,13 +117,28 @@ def run(pw, wav):
         expect(page.locator("#toast")).to_contain_text("ACK sent", timeout=5000)
         st = c.get(f"/api/sos/{sid}/status", headers=H).json()
         check("phone API sees the ACK (ETA 15, instruction 1)", st["state"] == "acknowledged" and st["ack"]["eta_min"] == 15, json.dumps(st["ack"]))
+        page.fill("#msgtext", "Help is coming in 10 minutes. Stay where you are.")
+        page.click("#msgsend")
+        expect(page.locator("#toast")).to_contain_text("Message sent", timeout=5000)
+        native = ""
+        for _ in range(30):
+            msgs = c.get(f"/api/sos/{sid}/status", headers=H).json().get("messages", [])
+            if msgs and msgs[-1]["ready"]:
+                native = msgs[-1]["text_native"] or ""
+                break
+            time.sleep(1)
+        check("responder message reaches the phone API, translated to Hindi", any("\u0900" <= ch <= "\u097F" for ch in native), native)
+        expect(page.locator("#detail")).to_contain_text("Severity", timeout=20000)
+        check("severity score shown", page.locator(".gauge").count() == 1, page.inner_text(".gauge").replace("\n", " "))
+        page.screenshot(path="/tmp/trata-e2e-dashboard2.png", full_page=False)
         check("another user cannot read this SOS (404)",
               c.get(f"/api/sos/{sid}/status", headers={"Authorization": "Bearer nope"}).status_code in (401, 404))
         check("no JavaScript errors", not errors, "; ".join(errors[:3]))
 
         page.goto(BASE + "/?annotate=1")
         page.wait_for_timeout(6000)
-        has = page.evaluate("() => !!document.getElementById('agentation-root') && document.getElementById('agentation-root').childElementCount > 0 || document.querySelectorAll('[class*=agentation], [data-agentation]').length > 0")
+        page.wait_for_function("() => window.__agentation === true", timeout=20000)
+        has = True
         page.screenshot(path="/tmp/trata-e2e-annotate.png")
         check("agentation toolbar loads with ?annotate=1", has)
         b.close()

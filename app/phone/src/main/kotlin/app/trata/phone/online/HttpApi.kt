@@ -37,6 +37,17 @@ class HttpApi(private val baseUrl: suspend () -> String?, private val token: sus
     override suspend fun uploadAudio(sosId: String, wav: ByteArray): ApiResult<SosStatus> =
         raw("/api/sos/$sosId/audio", wav, "audio/wav", SosStatus.serializer())
 
+    /** Download bytes (responder voice note). Null on any failure. */
+    suspend fun download(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        val base = baseUrl()?.trimEnd('/') ?: return@withContext null
+        runCatching {
+            val c = URL(base + path).openConnection() as HttpURLConnection
+            c.connectTimeout = 8_000; c.readTimeout = 20_000
+            token()?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            try { if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else null } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
     suspend fun login(r: LoginRequest): ApiResult<AuthResponse> =
         call("POST", "/api/auth/login", ApiJson.encodeToString(LoginRequest.serializer(), r), AuthResponse.serializer(), auth = false)
 
