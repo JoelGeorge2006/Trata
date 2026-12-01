@@ -15,16 +15,6 @@
   <label for="u">Username</label><input id="u" autocomplete="username" placeholder="responder">
   <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" placeholder="••••••••••" onkeydown="if(event.key==='Enter')login()">
   <button id="signin" onclick="login()">Sign in</button><div id="lm" role="alert"></div></div>
-<script>
-// Demo mode (DEMO_LOGIN=1 on the server): show the credentials and fill the form.
-fetch('/api/responder/demo').then(r=>r.ok?r.json():null).then(d=>{if(!d)return;
-  const u=document.getElementById('u'),p=document.getElementById('p');u.value=d.username;p.value=d.password;p.type='text';
-  const n=document.createElement('div');n.id='demo';
-  n.style.cssText='margin-top:14px;padding:12px 14px;border-radius:12px;background:#fff7e0;border:1px solid #f0d58a;color:#5a4500;font-size:14px;line-height:1.5';
-  n.innerHTML='<b>Demo access</b><br>Username: <code></code><br>Password: <code></code>';
-  const c=n.querySelectorAll('code');c[0].textContent=d.username;c[1].textContent=d.password;
-  document.getElementById('lm').after(n)}).catch(()=>{});
-</script>
 </div></div>
 
 <div id="app"><div class="shell"><div class="blob"></div>

@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/(.*)", "destination": "https://whats-powder-boxed-bat.trycloudflare.com/$1" }
+    { "source": "/(.*)", "destination": "https://hitachi-norm-halifax-membrane.trycloudflare.com/$1" }
   ]
 }

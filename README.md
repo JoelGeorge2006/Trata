@@ -98,7 +98,6 @@ All variables are optional for `docker compose up`. Set them in `.env` (template
 | `RESPONDER_USERNAME` | `responder` | No | Dashboard user name |
 | `RESPONDER_PASSWORD` | *(generated)* | Recommended | Dashboard password, 8 or more characters. If it is empty, the server generates a random password at start and prints it once in the logs |
 | `RESPONDER_PHONE` | *(empty)* | Recommended | E.164 number (for example `+910000000000`) that the phone app calls and texts when the internet path fails. Emergency numbers `112`, `100`, `101`, `102` and `108` are rejected. If it is empty, phones use the internet path only |
-| `DEMO_LOGIN` | `0` | No | `1` shows and pre-fills the responder user name and password on the login page. Use only for public demonstrations |
 | `WHISPER_MODEL` | `small` | No | `small` (about 480 MB, 4 GB RAM) or `large-v3-turbo` (better accuracy for Indic languages, about 6 GB RAM) |
 | `S3_BUCKET` | *(empty)* | No | Store recordings in this private Amazon S3 bucket. If it is empty, recordings stay in the `trata-data` volume |
 | `S3_PREFIX` | `audio/` | No | Object key prefix in the bucket |

@@ -618,14 +618,6 @@ async def responder_login(req: Request):
     return r
 
 
-@app.get("/api/responder/demo")
-async def responder_demo():
-    """Demo mode only (DEMO_LOGIN=1): the login page shows and pre-fills the responder credentials."""
-    if os.environ.get("DEMO_LOGIN", "").lower() not in {"1", "true", "yes"}:
-        return err("not_found", "demo login disabled", 404)
-    return {"username": RESPONDER_USERNAME, "password": RESPONDER_PASSWORD}
-
-
 @app.post("/api/responder/logout")
 async def responder_logout(req: Request):
     tok = req.cookies.get("trata_session")
